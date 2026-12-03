@@ -199,7 +199,7 @@ hooks can use it.
 | Policy changed (aliases only) | `sudo systemctl reload mucki-agent` — an invalid policy keeps the previous one |
 | Path or destination added to or changed in the policy | `sudo ./install.sh` — rewrites the drop-in, the sandbox only allows listed paths |
 | Secret rotated in the administration | store the new secret as in step 4, then `sudo systemctl restart mucki-agent` |
-| Update | download and verify the new release (step 2), `sudo ./install.sh` in the new directory |
+| Update | `./update-mucki-safe` in the stack directory — picks the newest `agent-vX.Y.Z` release, verifies it and runs its `install.sh` ([Upgrades](../../README.md#upgrades)); manually: download and verify the new release (step 2), `sudo ./install.sh` in the new directory |
 | Remove | `sudo ./uninstall.sh` — keeps config, secret, policy, journal and wakeup directory |
 | Remove everything | `sudo ./uninstall.sh --purge` — refuses while the journal still holds jobs |
 

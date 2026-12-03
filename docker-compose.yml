@@ -76,6 +76,36 @@ services:
       # Docker would otherwise create it as root:root and www-data could not
       # write wakeups (the agent still finds every job by polling).
       - ${MUCKI_AGENT_WAKEUP_PATH:-/var/lib/mucki-agent/wakeup}:/var/run/mucki-agent/wakeup
+      # Host file system, read-only, for host system backups (README "Host
+      # system backup"). Together with cap_add below it lets restic read every
+      # host file via /host; nothing can be written through this mount.
+      # Docker Engine >= 25 makes read-only binds recursive automatically
+      # (kernel >= 5.12); older engines leave sub-mounts (further disks)
+      # writable as far as file permissions allow. To switch this off, delete
+      # the "/" and "/host/run" volumes and cap_add from app and scheduler in
+      # your copy of this file (or, in an override of your own, re-list the
+      # remaining volumes with "!override").
+      - type: bind
+        source: /
+        target: /host
+        read_only: true
+      # Masks the host's /run (Docker/containerd sockets, D-Bus): read-only
+      # does not prevent connect() on a socket, and access to the Docker
+      # socket equals root on the host. Must come after the /host bind.
+      - type: tmpfs
+        target: /host/run
+        tmpfs:
+          size: 1048576
+      # Backup repositories and restore targets live on the host, so they
+      # survive container recreation. Create the directory before the first
+      # start (Linux: chown 33:33). See README "Backup repositories on the host".
+      - ${BACKUP_REPOS_PATH:-./backup-repos}:/var/backups/muckisafe
+      - ${RESTORE_REPOS_PATH:-./backup-repos}:/var/restores/muckisafe
+    # restic reads root-only host files with this capability (file capability
+    # on the restic-host binary of the image). Do NOT add
+    # security_opt: no-new-privileges here: it discards file capabilities.
+    cap_add:
+      - DAC_READ_SEARCH
     depends_on:
       db:
         condition: service_healthy
@@ -117,6 +147,36 @@ services:
       - app-media:/var/www/html/public/media
       # Scheduled backups run here and wake the host agent as well.
       - ${MUCKI_AGENT_WAKEUP_PATH:-/var/lib/mucki-agent/wakeup}:/var/run/mucki-agent/wakeup
+      # Host file system, read-only, for host system backups (README "Host
+      # system backup"). Together with cap_add below it lets restic read every
+      # host file via /host; nothing can be written through this mount.
+      # Docker Engine >= 25 makes read-only binds recursive automatically
+      # (kernel >= 5.12); older engines leave sub-mounts (further disks)
+      # writable as far as file permissions allow. To switch this off, delete
+      # the "/" and "/host/run" volumes and cap_add from app and scheduler in
+      # your copy of this file (or, in an override of your own, re-list the
+      # remaining volumes with "!override").
+      - type: bind
+        source: /
+        target: /host
+        read_only: true
+      # Masks the host's /run (Docker/containerd sockets, D-Bus): read-only
+      # does not prevent connect() on a socket, and access to the Docker
+      # socket equals root on the host. Must come after the /host bind.
+      - type: tmpfs
+        target: /host/run
+        tmpfs:
+          size: 1048576
+      # Backup repositories and restore targets live on the host, so they
+      # survive container recreation. Create the directory before the first
+      # start (Linux: chown 33:33). See README "Backup repositories on the host".
+      - ${BACKUP_REPOS_PATH:-./backup-repos}:/var/backups/muckisafe
+      - ${RESTORE_REPOS_PATH:-./backup-repos}:/var/restores/muckisafe
+    # restic reads root-only host files with this capability (file capability
+    # on the restic-host binary of the image). Do NOT add
+    # security_opt: no-new-privileges here: it discards file capabilities.
+    cap_add:
+      - DAC_READ_SEARCH
     depends_on:
       app:
         condition: service_healthy

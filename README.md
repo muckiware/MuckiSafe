@@ -79,7 +79,8 @@ Then open **http://localhost:8080/admin** and log in with `ADMIN_USERNAME` /
 | `MUCKISAFE_VERSION` | – | Image version to run, e.g. `v0.0.4` (default `latest` = most recent release) |
 | `SSH_PUBLIC_KEYS` | – | SSH public key **content** — one bare key per line, no file paths; empty disables SSH (see [SSH access](#ssh-access)) |
 | `SSH_PORT` | – | Host port for SSH (default `2222`) |
-| `BACKUP_REPOS_PATH` | – | Host directory for backup repositories — only used together with the [override](#backup-repositories-on-the-host) from `docker-compose.override.yml` (default `./backup-repos`) |
+| `BACKUP_REPOS_PATH` | – | Host directory mounted at `/var/backups/muckisafe` for backup repositories, see [Backup repositories on the host](#backup-repositories-on-the-host) (default `./backup-repos`) |
+| `RESTORE_REPOS_PATH` | – | Host directory mounted at `/var/restores/muckisafe` as restore target (default `./backup-repos`) |
 | `MUWA_AGENT_ENCRYPTION_KEYRING` | – | Versioned keyring that encrypts the [host agent](#host-agent) secrets; required to provision agents — **keep it as safe as `MUWA_FACILITY_SECRET`** |
 | `MUCKI_AGENT_WAKEUP_PATH` | – | Host directory for [host agent](#host-agent) wakeup files, mounted into `app` and `scheduler` (default `/var/lib/mucki-agent/wakeup`) |
 
@@ -212,34 +213,33 @@ previous invocation is still running.
 ## Backup repositories on the host
 
 A backup repository of MuckiFacilityPlugin lives wherever its `repository_path`
-points — a free local path inside the container. Without further configuration
-that path is just a directory inside the container: the repository is lost
-whenever the container is recreated, i.e. on every image update.
+points — a free local path inside the container. A path outside a mount is
+just a directory inside the container: the repository is lost whenever the
+container is recreated, i.e. on every image update.
 
-To create and write repositories **outside** the container — directly visible
-and writable on the Docker host — bind-mount a host directory into both
-services with a Compose override. Docker Compose merges a
-`docker-compose.override.yml` next to `docker-compose.yml` automatically; the
-base compose file stays untouched:
+`docker-compose.yml` therefore bind-mounts a host directory into both services
+by default — repositories are written **outside** the container, directly
+visible and writable on the Docker host:
 
-```yaml
-services:
-  app:
-    volumes:
-      - ${BACKUP_REPOS_PATH:-./backup-repos}:/var/backups/muckisafe
+| Container path | Host directory (default) | Used for |
+|---|---|---|
+| `/var/backups/muckisafe` | `${BACKUP_REPOS_PATH:-./backup-repos}` | repository paths, e.g. `/var/backups/muckisafe/shop-db` |
+| `/var/restores/muckisafe` | `${RESTORE_REPOS_PATH:-./backup-repos}` | restore targets |
 
-  scheduler:
-    volumes:
-      - ${BACKUP_REPOS_PATH:-./backup-repos}:/var/backups/muckisafe
-```
-
-**Both services need the mount.** Backups run in the `app` container (manual
+**Both services have the mounts.** Backups run in the `app` container (manual
 runs from the administration) as well as in the `scheduler` container
 (scheduled runs); a mount on only one of them leads to the error
 `Repository path does not exist` on the other path.
 
-Create the host directory before the next start (otherwise Docker creates it
-owned by `root`), then recreate the stack:
+**`docker-compose.override.yml`:** the repository and restore mounts are now
+part of `docker-compose.yml`. The override stays the place for your own
+additions, e.g. the `/scripts` mount and service paths from the
+`docs/*-backup-prep` guides or extra networks. It still lists the two
+repository mounts; Compose merges volumes by their container path, so the
+duplicate entries are harmless.
+
+Create the host directory before the first start (otherwise Docker creates it
+owned by `root`), then start or recreate the stack:
 
 ```bash
 mkdir -p backup-repos
@@ -265,13 +265,57 @@ Notes:
 - `BACKUP_REPOS_PATH` in `.env` redirects the mount (default `./backup-repos`).
   When you change it, move the existing repository directories along —
   otherwise the plugin reports `Repository path does not exist`.
-- The override merges automatically only when you run `docker compose` without
-  explicit `-f` files. The SSH stack from [SSH access](#ssh-access) uses `-f`;
-  include the override there explicitly:
+- The mounts are part of `docker-compose.yml`, so they also apply when you run
+  `docker compose -f docker-compose.yml -f docker-compose.ssh.yml up -d`.
 
-  ```bash
-  docker compose -f docker-compose.yml -f docker-compose.ssh.yml -f docker-compose.override.yml up -d
-  ```
+## Host system backup
+
+Every instance started from `docker-compose.yml` can also back up the **Docker
+host** it runs on (e.g. `/etc` and `/var` of an Ubuntu server). For this the
+compose file gives `app` and `scheduler`:
+
+- the host root file system, **read-only**, at `/host` (`/host/etc` is the
+  host's `/etc`),
+- the capability `DAC_READ_SEARCH` (`cap_add`), so restic can read root-only
+  files such as `/etc/shadow`.
+
+The image makes the capability usable only for restic: `/usr/bin/restic` is a
+small start script that runs `/usr/lib/muckisafe/restic-host` (file capability
+`cap_dac_read_search=ep`) when the container has `DAC_READ_SEARCH`, and the
+plain `/usr/lib/muckisafe/restic` otherwise. Instances whose compose file lacks
+`cap_add` keep running their existing backups unchanged.
+
+The backups themselves are set up in the administration under
+**Mucki Agent → Systemsicherung** (MuckiSafeAgentPlugin): a switch, and per
+backup set (`/etc`, `/var`, further host paths) either "create new", "adopt an
+existing restic repository" or "link an existing repository", plus repository
+path, password and restore path. Sources, excludes, schedule and retention are
+preset. Details, restoring on the host and the security implications:
+[docs/host-system-backup/README.md](docs/host-system-backup/README.md).
+
+**Security:**
+
+- With `cap_add`, any process running as `www-data` in the container can read
+  every file it can reach — the host through `/host` as well as secrets inside
+  the container — by running restic. Only system backups of the agent plugin
+  may use `/host` sources (enforced by the plugin while it is active). The
+  mount is always read-only, the host cannot be modified through it.
+- Treat root in the container (entrypoint, SSH access, `docker compose exec`)
+  as root on the host. `/host/run` is masked with a small `tmpfs` to keep the
+  host's Docker and containerd sockets out of reach (read-only does not stop
+  `connect()` on a socket), but root with `DAC_READ_SEARCH` still has broad read
+  access to the host. Restrict SSH access accordingly.
+- Restoring (`muwa_backup_repository:restore`) or downloading snapshots of a
+  system backup repository reveals host files; restored files belong to UID 33
+  and land under the restore path, so keep `RESTORE_REPOS_PATH` private.
+  `muwa_backup_repository:execute_commands` (batch hooks run as `www-data`) can
+  read the host through restic as well. Grant these privileges to trusted
+  admins only.
+- Docker Engine >= 25 makes read-only binds recursive automatically (kernel >=
+  5.12); older engines leave sub-mounts of the host (further disks) writable as
+  far as file permissions allow.
+- To switch the feature off, delete the `/` → `/host` and `/host/run` volumes
+  and `cap_add` from `app` and `scheduler`.
 
 ## Backing up external databases
 
@@ -312,9 +356,9 @@ published host port), wire it up in three steps:
        external: true
    ```
 
-   In MuckiSafe, extend the override from
-   [Backup repositories on the host](#backup-repositories-on-the-host) with the
-   same network — and keep `default` listed:
+   In MuckiSafe, attach the same network with a `docker-compose.override.yml`
+   next to `docker-compose.yml` (Compose merges it automatically; with explicit
+   `-f` files add it yourself) — and keep `default` listed:
 
    ```yaml
    # in docker-compose.override.yml of MuckiSafe:
@@ -434,14 +478,123 @@ path is created inside the Docker VM, which is harmless.
 
 ## Upgrades
 
-The container checks nothing automatically. To upgrade:
+The container checks nothing automatically. Update with the update script
+(recommended) or manually.
+
+### Update script `update-mucki-safe`
+
+One command updates everything on the host — the [host agent](#host-agent)
+and the MuckiSafe stack. You do not need to know any version numbers, release
+tags or install scripts: the script always picks the newest available
+release.
+
+**Installation (once)** — put the script into the stack directory, next to
+`docker-compose.yml` and `.env`:
+
+```bash
+cd /path/to/your/muckisafe-stack
+curl -fLO https://raw.githubusercontent.com/muckiware/MuckiSafe/main/update-mucki-safe
+chmod +x update-mucki-safe
+```
+
+**Usage:**
+
+```bash
+./update-mucki-safe
+```
+
+That is all. The script asks for the `sudo` password if it is not already
+running as root (the agent installation needs root) and then runs through all
+steps. Options for special cases:
+
+| Command | Effect |
+|---|---|
+| `./update-mucki-safe` | Update the host agent (only if a newer release exists), then the stack |
+| `./update-mucki-safe --skip-agent` | Update the stack only — e.g. on hosts without the host agent |
+| `./update-mucki-safe --skip-stack` | Update the host agent only |
+| `./update-mucki-safe --force` | Reinstall the agent even if the newest version is already installed |
+| `./update-mucki-safe --help` | Show the usage |
+
+**How it works:**
+
+1. **Find the newest agent release.** The script queries the GitHub API of
+   [muckiware/MuckiSafeAgentPlugin](https://github.com/muckiware/MuckiSafeAgentPlugin/releases)
+   and picks the highest stable tag `agent-vX.Y.Z`. Plugin tags (`vX.Y.Z`) and
+   pre-releases (e.g. `agent-v1.0.0-rc1`) are ignored.
+2. **Compare with the installed version.** The installed agent version is
+   recorded in `/usr/local/share/mucki-agent/installed-version`. If it matches
+   the newest release, the agent step is skipped (unless `--force`). On the
+   very first run the file does not exist yet, so the agent is installed once
+   more — harmless, `install.sh` is idempotent.
+3. **Download and verify.** Tarball and `.sha256` checksum are downloaded into
+   a temporary directory and checked with `sha256sum --check --strict`. On a
+   mismatch the script aborts **before anything is installed**. The temporary
+   directory is always removed afterwards.
+4. **Install the agent.** The release is unpacked and its `install.sh` runs —
+   exactly the manual steps from
+   [docs/host-agent/README.md](docs/host-agent/README.md#2-download-and-verify-a-release).
+   Configuration, secret and policy in `/etc/mucki-agent` stay untouched.
+   Afterwards the script checks that the `mucki-agent` service is active and
+   warns if not.
+5. **Update the stack.** In the stack directory it runs
+   `docker compose pull` (services with a `build:` section are skipped there),
+   `docker compose build --pull` (rebuilds such services on a fresh base
+   image; a no-op without them), `docker compose up -d --remove-orphans` and
+   finally `docker compose ps`. The containers then run through the boot
+   steps described below (migrations, plugin updates).
+
+The script stops at the first failing step (`set -euo pipefail`): a failed
+download or checksum never leads to a half-installed agent, and the stack is
+not touched if the agent update failed.
+
+**Configuration (optional)** — environment variables:
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `MUCKISAFE_DIR` | directory of the script | Stack directory, if the script lives elsewhere (e.g. `/usr/local/bin`) |
+| `GITHUB_TOKEN` | – | GitHub token; only needed if the anonymous API limit (60 requests/hour per IP) is hit |
+| `COMPOSE_FILE` | – | Extra Compose files, read by `docker compose` (best set in `.env`, see below) |
+
+The script calls `docker compose` without `-f`. If you run the stack with
+extra Compose files (SSH, override), list them in `.env` so every
+`docker compose` call — including the script's — uses them:
+
+```dotenv
+COMPOSE_FILE=docker-compose.yml:docker-compose.ssh.yml:docker-compose.override.yml
+```
+
+**Requirements on the host:** `bash`, `curl`, `sha256sum`, `tar`, `sort`
+(GNU coreutils), `systemctl` (agent step), `docker` with the Compose plugin
+(stack step) and `sudo` — all present on a standard Ubuntu/Debian host with
+Docker.
+
+**Troubleshooting:**
+
+- `Could not query GitHub releases` — no internet access or the API limit was
+  hit; wait or set `GITHUB_TOKEN`.
+- `Checksum mismatch` — damaged download; simply run the script again.
+- `service is not active` after the agent step — check
+  `systemctl status mucki-agent` and `journalctl -u mucki-agent`; on a first
+  installation the agent only starts once config and secret are in place
+  ([docs/host-agent](docs/host-agent/README.md#4-provision-the-agent-and-store-the-secret)).
+- `No docker-compose.yml in …` — the script is not in the stack directory; move
+  it there or set `MUCKISAFE_DIR`.
+
+### Manual update
+
+Without the script, update the stack with:
 
 ```bash
 docker compose pull
 docker compose up -d
 ```
 
-What happens on boot (`docker/entrypoint.sh`):
+and the host agent as described in
+[docs/host-agent/README.md](docs/host-agent/README.md#operation).
+
+### What happens on boot
+
+After every update the container runs these steps (`docker/entrypoint.sh`):
 
 1. **New image?** The image carries a fingerprint of its resolved `composer.lock`
    (`.image-fingerprint`); the fingerprint applied last is stored in the `var`
@@ -481,7 +634,8 @@ older deployment, download the current `docker-compose.yml` first.
 
 Backup repositories are not part of these volumes by default — a repository
 created in the administration lives inside the container and is lost on every
-image update, unless you add the bind mount from
+image update, unless it points under a bind mount such as
+`/var/backups/muckisafe`, see
 [Backup repositories on the host](#backup-repositories-on-the-host).
 
 ## Building the image yourself
@@ -636,14 +790,16 @@ SYMFONY_TRUSTED_PROXIES=192.168.1.10,172.16.0.0/12
 ## Repository layout
 
 ```
-docker-compose.yml      End-user compose file (app + scheduler + db)
+docker-compose.yml      End-user compose file (app + scheduler + db, incl. host mounts)
 docker-compose.ssh.yml  Optional SSH host-port override
+update-mucki-safe       One-command update: newest host agent + stack
 .env.example            All configurable variables with explanations
 docker/Dockerfile       Image build: muckidrive platform + Muckiware plugins
 docker/entrypoint.sh    First-boot installation, image updates, plugins + Apache start
 docker/db-probe.php     Database inspection for the entrypoint (no kernel boot)
 .dockerignore           Build context filter
 .github/workflows/      Image build & publish to GHCR
+docs/host-system-backup/ Host system backup (read-only /host, restore on the host)
 docs/host-agent/        Installation of the separate MuckiSafe host agent on the Docker host
 ```
 
