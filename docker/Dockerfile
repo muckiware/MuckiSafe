@@ -189,7 +189,7 @@ ARG RESTIC_SHA256_ARM64=87f53fddde38764095e9c058a3b31834052c37e5826d2acf34e18923
 # (only mariadb/mariadb-check/mysql names).
 RUN apt-get update && apt-get install -y --no-install-recommends \
         curl ca-certificates openssl passwd netcat-openbsd util-linux tzdata openssh-server \
-        git unzip bzip2 mariadb-client \
+        git unzip bzip2 mariadb-client libcap2-bin \
         libzip-dev libicu-dev libpng-dev libjpeg-dev libfreetype6-dev libsodium-dev \
     && ROOT_SSH_PASSWORD="$(openssl rand -base64 48)" \
     && ROOT_SSH_HASH="$(printf '%s' "$ROOT_SSH_PASSWORD" | openssl passwd -6 -stdin)" \
@@ -210,7 +210,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && a2enmod rewrite headers \
     && mysqldump --version
 
-# Pinned restic release binary, installed to the path the Debian package used.
+# Pinned restic release binary. Two copies: restic (no capability) and
+# restic-host (file capability cap_dac_read_search, to read the root-only parts
+# of the read-only /host mount). /usr/bin/restic is a launcher that picks
+# restic-host only if the container's bounding set contains the capability.
 RUN case "${TARGETARCH}" in \
         amd64) RESTIC_SHA256="${RESTIC_SHA256_AMD64}" ;; \
         arm64) RESTIC_SHA256="${RESTIC_SHA256_ARM64}" ;; \
@@ -220,10 +223,16 @@ RUN case "${TARGETARCH}" in \
         "https://github.com/restic/restic/releases/download/v${RESTIC_VERSION}/restic_${RESTIC_VERSION}_linux_${TARGETARCH}.bz2" \
         -o /tmp/restic.bz2 \
     && echo "${RESTIC_SHA256}  /tmp/restic.bz2" | sha256sum -c - \
-    && bunzip2 -c /tmp/restic.bz2 > /usr/bin/restic \
+    && mkdir -p /usr/lib/muckisafe \
+    && bunzip2 -c /tmp/restic.bz2 > /usr/lib/muckisafe/restic \
     && rm /tmp/restic.bz2 \
-    && chmod +x /usr/bin/restic \
-    && restic version
+    && chmod 0755 /usr/lib/muckisafe/restic \
+    && cp /usr/lib/muckisafe/restic /usr/lib/muckisafe/restic-host \
+    && setcap cap_dac_read_search=+ep /usr/lib/muckisafe/restic-host \
+    && getcap /usr/lib/muckisafe/restic-host
+
+COPY --chmod=0755 docker/restic-select.sh /usr/bin/restic
+RUN restic version
 
 RUN docker-php-ext-configure gd --with-freetype --with-jpeg \
     && docker-php-ext-install -j"$(nproc)" \

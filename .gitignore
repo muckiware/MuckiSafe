@@ -2,8 +2,9 @@
 .DS_Store
 # Local IDE settings
 .idea/
-# Local data: restic backup repositories of docker-compose.override.yml
-# (default BACKUP_REPOS_PATH/RESTORE_REPOS_PATH) and the muckidrive build clone
+# Local data: restic backup repositories and restore targets mounted by
+# docker-compose.yml (default BACKUP_REPOS_PATH/RESTORE_REPOS_PATH: ./backup-repos)
+# and the muckidrive build clone
 /backup-repos/
 /restore-repos/
 /muckidrive/
