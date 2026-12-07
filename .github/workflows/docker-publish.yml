@@ -185,6 +185,8 @@ jobs:
           # layer must be re-resolved on every run. Otherwise it is restored
           # from the GHA cache and a core/master/plugin release never reaches
           # the image. Layers before it (apt, PHP extensions, Node) stay cached.
+          # MUCKISAFE_VERSION: same value as the image tag, baked into the image
+          # as environment variable and shown in the admin menu header.
           build-args: |
             MUCKIDRIVE_REF=${{ env.MUCKIDRIVE_REF }}
             FACILITY_PLUGIN_VERSION=${{ env.FACILITY_PLUGIN_VERSION }}
@@ -192,6 +194,7 @@ jobs:
             LOG_PLUGIN_VERSION=${{ env.LOG_PLUGIN_VERSION }}
             AGENT_PLUGIN_VERSION=${{ env.AGENT_PLUGIN_VERSION }}
             MUCKISAFE_PLUGIN_VERSION=${{ env.MUCKISAFE_PLUGIN_VERSION }}
+            MUCKISAFE_VERSION=${{ steps.plan.outputs.version || 'check' }}
             CACHE_BUST=${{ github.run_id }}-${{ github.run_attempt }}
           push: ${{ steps.plan.outputs.publish == 'true' }}
           tags: ${{ steps.meta.outputs.tags }}

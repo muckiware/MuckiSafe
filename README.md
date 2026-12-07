@@ -618,6 +618,14 @@ Plugin and platform updates arrive via new image versions. `latest` always
 points to the most recent release; to stay on a specific release, set
 `MUCKISAFE_VERSION` (e.g. `MUCKISAFE_VERSION=v0.0.4`) in `.env`.
 
+Every image carries its own release version as environment variable
+`MUCKISAFE_VERSION`; the admin menu header shows it below "MuckiSafe". After
+`docker compose pull && docker compose up -d` the recreated containers show
+the new version (a plain `restart` keeps the old image). The `.env` value only
+selects the image tag and is not passed into the containers - do not add
+`MUCKISAFE_VERSION` to a service `environment`, it would override the image
+value.
+
 ### Persistent data
 
 | Volume | Path | Content |

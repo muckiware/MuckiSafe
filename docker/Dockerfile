@@ -276,5 +276,14 @@ RUN chmod +x /usr/local/bin/entrypoint.sh /usr/local/bin/scheduler-entrypoint.sh
 
 EXPOSE 80 22
 
+# Release version of this image (vX.Y.Z, "check" for unpublished test builds),
+# passed by the build workflow. The MuckiSafe plugin shows it in the admin menu
+# header (falls back to the plugin version when unset). Declared last on
+# purpose: the value changes with every release and must not invalidate the
+# cached layers above. Do not set MUCKISAFE_VERSION via the container
+# environment - that would override this value and outlive image updates.
+ARG MUCKISAFE_VERSION=dev
+ENV MUCKISAFE_VERSION=${MUCKISAFE_VERSION}
+
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
 CMD ["apache2-foreground"]
