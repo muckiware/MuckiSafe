@@ -45,18 +45,50 @@ plugins; the exact versions are listed in the
 
 ## Quick start
 
+On a Linux host with Docker (and the Compose plugin), create an empty
+directory for the stack and run:
+
+```bash
+mkdir muckisafe && cd muckisafe
+curl -fLO https://raw.githubusercontent.com/muckiware/MuckiSafe/main/mucki-safe
+chmod +x mucki-safe
+./mucki-safe install
+```
+
+`mucki-safe install` puts everything the stack needs into this directory —
+compose files and a `.env` with generated secrets — and installs the matching
+host agent; see [Install and update script](#install-and-update-script-mucki-safe).
+It does **not** start the stack. Adjust `.env` to the host (at least
+`APP_URL` and `BACKUP_REPOS_PATH` / `RESTORE_REPOS_PATH`, see
+[Backup repositories on the host](#backup-repositories-on-the-host)), then
+start it yourself:
+
+```bash
+docker compose up -d
+docker compose logs -f app
+```
+
+> The first boot takes 1–3 minutes (database creation, system installation,
+> plugin activation). The generated admin login is printed at the end of
+> `mucki-safe install` and stored in `.env`.
+
+<details>
+<summary>Manual setup without the script</summary>
+
 ```bash
 curl -O https://raw.githubusercontent.com/muckiware/MuckiSafe/main/docker-compose.yml
+curl -O https://raw.githubusercontent.com/muckiware/MuckiSafe/main/docker-compose.override.yml
 curl -O https://raw.githubusercontent.com/muckiware/MuckiSafe/main/.env.example
 cp .env.example .env         # fill in secrets (see below)
+mkdir -p backup-repos && sudo chown 33:33 backup-repos
+sudo install -d -o root -g 33 -m 0770 /var/lib/mucki-agent/wakeup
 docker compose up -d
 ```
 
 Then open **http://localhost:8080/admin** and log in with `ADMIN_USERNAME` /
 `ADMIN_PASSWORD` from your `.env`.
 
-> The first boot takes 1–3 minutes (database creation, system installation,
-> plugin activation). Watch it with `docker compose logs -f app`.
+</details>
 
 ## Environment variables
 
@@ -478,80 +510,115 @@ path is created inside the Docker VM, which is harmless.
 
 ## Upgrades
 
-The container checks nothing automatically. Update with the update script
+The container checks nothing automatically. Update with the script
 (recommended) or manually.
 
-### Update script `update-mucki-safe`
+### Install and update script `mucki-safe`
 
-One command updates everything on the host — the [host agent](#host-agent)
-and the MuckiSafe stack. You do not need to know any version numbers, release
-tags or install scripts: the script always picks the newest available
-release.
-
-**Installation (once)** — put the script into the stack directory, next to
-`docker-compose.yml` and `.env`:
+One script for the whole host — the MuckiSafe stack and the
+[host agent](#host-agent). You do not need to know any version numbers,
+release tags or install scripts.
 
 ```bash
-cd /path/to/your/muckisafe-stack
-curl -fLO https://raw.githubusercontent.com/muckiware/MuckiSafe/main/update-mucki-safe
-chmod +x update-mucki-safe
+./mucki-safe install   # first installation
+./mucki-safe update    # every later update
 ```
 
-**Usage:**
+The script asks for the `sudo` password if it is not already running as root
+(agent installation and host directories need root). Both commands can be run
+again at any time — nothing that exists is overwritten:
 
-```bash
-./update-mucki-safe
-```
-
-That is all. The script asks for the `sudo` password if it is not already
-running as root (the agent installation needs root) and then runs through all
-steps. Options for special cases:
+- `docker-compose.yml`, `docker-compose.override.yml` and `.env` are **never
+  overwritten** once they exist (`.env.example` is refreshed, it is only a
+  template);
+- the agent is **never downgraded** and only reinstalled with `--force`;
+- `install` never starts the stack, and `update` refuses a `.env` that lacks
+  a required value;
+- every download is checked (stack files for content, the agent with
+  `sha256sum --check --strict`) and replaced atomically: a failed download
+  never leaves a half-written file or a half-installed agent.
 
 | Command | Effect |
 |---|---|
-| `./update-mucki-safe` | Update the host agent (only if a newer release exists), then the stack |
-| `./update-mucki-safe --skip-agent` | Update the stack only — e.g. on hosts without the host agent |
-| `./update-mucki-safe --skip-stack` | Update the host agent only |
-| `./update-mucki-safe --force` | Reinstall the agent even if the newest version is already installed |
-| `./update-mucki-safe --help` | Show the usage |
+| `./mucki-safe install` | First installation (see below) |
+| `./mucki-safe update` | Update the host agent (only if a newer release exists), then the stack |
+| `… --skip-agent` | Leave the host agent alone — e.g. on hosts without it |
+| `… --skip-stack` | Only the host agent (`install`: no stack files, no `.env`) |
+| `… --force` | Reinstall the agent even if that version is already installed |
+| `./mucki-safe install --url https://muckisafe.example.com` | `APP_URL` for the new `.env` without asking |
+| `… --yes` | Never ask, use the defaults (unattended) |
+| `… --wsl-agent` | Install the host agent even inside WSL (skipped there by default) |
+| `./mucki-safe help` | Show the usage |
 
-**How it works:**
+**`install` — what it does:**
 
-1. **Find the newest agent release.** The script queries the GitHub API of
+1. **Checks** Docker, the Compose plugin and the Docker daemon.
+2. **Downloads** `docker-compose.yml`, `docker-compose.override.yml` and
+   `.env.example` from this repository into the stack directory (existing
+   compose files are kept).
+3. **Creates `.env`** from `.env.example` (only if there is none) with freshly
+   generated `APP_SECRET`, `INSTANCE_ID`, `DB_PASSWORD`, `DB_ROOT_PASSWORD`,
+   `MUWA_FACILITY_SECRET`, `MUWA_AGENT_ENCRYPTION_KEYRING` and `ADMIN_PASSWORD`;
+   `APP_URL` is asked for (default `http://<host IP>:<HTTP_PORT>`). The file is
+   `0600` and belongs to you. **Back it up** — without `MUWA_FACILITY_SECRET`
+   encrypted repository passwords are lost forever.
+4. **Creates the agent wakeup directory** (`root:33`, `0770`, or
+   `MUCKI_AGENT_WAKEUP_PATH`), so Docker does not create it as `root:root`.
+   Backup and restore directories are **not** created — they depend on the
+   host; set `BACKUP_REPOS_PATH` / `RESTORE_REPOS_PATH` yourself.
+5. **Installs the host agent matching the image.** Agent releases carry the
+   version of `muckiware/mucki-safe-agent-plugin`; the script reads that
+   version from `/var/www/html/.muckisafe-versions` of the MuckiSafe image
+   (honoring `MUCKISAFE_VERSION`; the image is downloaded for that if needed,
+   the stack is not started) and installs exactly `agent-vX.Y.Z` — or, if that
+   release does not exist, the closest older one. If the version cannot be
+   read, it falls back to the newest release.
+6. **Prints the next steps:** adjust `.env`, start the stack with
+   `docker compose up -d`, the admin login, and the remaining agent steps
+   (provision in the administration, store the secret, configure, `install.sh`
+   again — [docs/host-agent](docs/host-agent/README.md#4-provision-the-agent-and-store-the-secret)).
+
+**Platforms.** The script is made for Linux hosts. Elsewhere it prepares the
+stack and skips the host agent with a warning:
+
+| Platform | Behavior |
+|---|---|
+| Linux with systemd | Everything, including the host agent |
+| Linux without systemd | Stack files and `.env`; agent skipped |
+| macOS (Docker Desktop) | Stack files and `.env`; agent and wakeup directory skipped; `sha256sum` is not required |
+| Windows, WSL2 | Stack files and `.env`; agent skipped, because it would act on the WSL distribution instead of Windows — `--wsl-agent` forces it (needs systemd in WSL). The suggested `APP_URL` is the WSL IP; Docker Desktop publishes the port on `localhost` of Windows |
+| Windows, PowerShell / cmd / Git Bash | Not supported (no `bash` or no compatible `sudo`) — use WSL2 |
+
+**`update` — what it does:**
+
+1. **Checks** that `.env` exists and has all required values.
+2. **Agent:** picks the highest stable tag `agent-vX.Y.Z` on
    [muckiware/MuckiSafeAgentPlugin](https://github.com/muckiware/MuckiSafeAgentPlugin/releases)
-   and picks the highest stable tag `agent-vX.Y.Z`. Plugin tags (`vX.Y.Z`) and
-   pre-releases (e.g. `agent-v1.0.0-rc1`) are ignored.
-2. **Compare with the installed version.** The installed agent version is
-   recorded in `/usr/local/share/mucki-agent/installed-version`. If it matches
-   the newest release, the agent step is skipped (unless `--force`). On the
-   very first run the file does not exist yet, so the agent is installed once
-   more — harmless, `install.sh` is idempotent.
-3. **Download and verify.** Tarball and `.sha256` checksum are downloaded into
-   a temporary directory and checked with `sha256sum --check --strict`. On a
-   mismatch the script aborts **before anything is installed**. The temporary
-   directory is always removed afterwards.
-4. **Install the agent.** The release is unpacked and its `install.sh` runs —
-   exactly the manual steps from
-   [docs/host-agent/README.md](docs/host-agent/README.md#2-download-and-verify-a-release).
-   Configuration, secret and policy in `/etc/mucki-agent` stay untouched.
-   Afterwards the script checks that the `mucki-agent` service is active and
-   warns if not.
-5. **Update the stack.** In the stack directory it runs
-   `docker compose pull` (services with a `build:` section are skipped there),
-   `docker compose build --pull` (rebuilds such services on a fresh base
-   image; a no-op without them), `docker compose up -d --remove-orphans` and
-   finally `docker compose ps`. The containers then run through the boot
-   steps described below (migrations, plugin updates).
+   (plugin tags `vX.Y.Z` and pre-releases are ignored) and compares it with
+   `/usr/local/share/mucki-agent/installed-version`. Only if it is newer,
+   tarball and checksum are downloaded into the current directory, verified,
+   unpacked (`mucki-agent-X.Y.Z/` stays there for later `install.sh` runs) and
+   its `install.sh` runs. Configuration, secret and policy in
+   `/etc/mucki-agent` stay untouched.
+3. **Stack:** `docker compose pull` (services with a `build:` section are
+   skipped there), `docker compose build --pull`, `docker compose up -d
+   --remove-orphans`, `docker compose ps`. The containers then run through the
+   boot steps described below (migrations, plugin updates).
 
-The script stops at the first failing step (`set -euo pipefail`): a failed
-download or checksum never leads to a half-installed agent, and the stack is
-not touched if the agent update failed.
+The script stops at the first failing step (`set -euo pipefail`).
+
+**Existing installations** that still use the former `update-mucki-safe`:
+download `mucki-safe` into the stack directory as shown in the
+[Quick start](#quick-start), delete `update-mucki-safe` and use
+`./mucki-safe update` from now on.
 
 **Configuration (optional)** — environment variables:
 
 | Variable | Default | Purpose |
 |---|---|---|
 | `MUCKISAFE_DIR` | directory of the script | Stack directory, if the script lives elsewhere (e.g. `/usr/local/bin`) |
+| `MUCKISAFE_DOWNLOAD_DIR` | current directory | Where the agent release is unpacked |
+| `MUCKISAFE_REF` | `main` | Branch or tag the stack files are downloaded from |
 | `GITHUB_TOKEN` | – | GitHub token; only needed if the anonymous API limit (60 requests/hour per IP) is hit |
 | `COMPOSE_FILE` | – | Extra Compose files, read by `docker compose` (best set in `.env`, see below) |
 
@@ -563,22 +630,25 @@ extra Compose files (SSH, override), list them in `.env` so every
 COMPOSE_FILE=docker-compose.yml:docker-compose.ssh.yml:docker-compose.override.yml
 ```
 
-**Requirements on the host:** `bash`, `curl`, `sha256sum`, `tar`, `sort`
-(GNU coreutils), `systemctl` (agent step), `docker` with the Compose plugin
-(stack step) and `sudo` — all present on a standard Ubuntu/Debian host with
-Docker.
+**Requirements on the host:** `bash`, `curl`, `sort`, `od`, `install`,
+`sudo`, `docker` with the Compose plugin (stack step) and, for the agent step
+only, `sha256sum`, `tar` and `systemctl` — all present on a standard
+Ubuntu/Debian host with Docker.
 
 **Troubleshooting:**
 
 - `Could not query GitHub releases` — no internet access or the API limit was
   hit; wait or set `GITHUB_TOKEN`.
-- `Checksum mismatch` — damaged download; simply run the script again.
+- `Checksum mismatch` / `Download … failed` — damaged download; simply run the
+  script again.
+- `Required values empty in .env` — fill in the listed variables (see
+  [Environment variables](#environment-variables)) and run the script again.
 - `service is not active` after the agent step — check
   `systemctl status mucki-agent` and `journalctl -u mucki-agent`; on a first
   installation the agent only starts once config and secret are in place
   ([docs/host-agent](docs/host-agent/README.md#4-provision-the-agent-and-store-the-secret)).
 - `No docker-compose.yml in …` — the script is not in the stack directory; move
-  it there or set `MUCKISAFE_DIR`.
+  it there, run `./mucki-safe install` or set `MUCKISAFE_DIR`.
 
 ### Manual update
 
@@ -800,7 +870,7 @@ SYMFONY_TRUSTED_PROXIES=192.168.1.10,172.16.0.0/12
 ```
 docker-compose.yml      End-user compose file (app + scheduler + db, incl. host mounts)
 docker-compose.ssh.yml  Optional SSH host-port override
-update-mucki-safe       One-command update: newest host agent + stack
+mucki-safe              One-command install/update: stack files, .env, stack + host agent
 .env.example            All configurable variables with explanations
 docker/Dockerfile       Image build: muckidrive platform + Muckiware plugins
 docker/entrypoint.sh    First-boot installation, image updates, plugins + Apache start

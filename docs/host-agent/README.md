@@ -33,6 +33,14 @@ secret, the policy (or one of their parent directories) or the state
 directory is a symlink, belongs to another user or is writable by group or
 others.
 
+## Quick way: `mucki-safe install`
+
+`./mucki-safe install` (main README, [Install and update script](../../README.md#install-and-update-script-mucki-safe))
+does steps 2–3 and the wakeup directory of step 1 automatically: it reads the
+version of `muckiware/mucki-safe-agent-plugin` from the MuckiSafe image and
+installs the matching `agent-vX.Y.Z` release. Start the stack
+(`docker compose up -d`) and continue with step 4. The manual way:
+
 ## 1. Prepare the MuckiSafe stack
 
 On the same host, before installing the agent (details in the main README,
@@ -199,7 +207,7 @@ hooks can use it.
 | Policy changed (aliases only) | `sudo systemctl reload mucki-agent` — an invalid policy keeps the previous one |
 | Path or destination added to or changed in the policy | `sudo ./install.sh` — rewrites the drop-in, the sandbox only allows listed paths |
 | Secret rotated in the administration | store the new secret as in step 4, then `sudo systemctl restart mucki-agent` |
-| Update | `./update-mucki-safe` in the stack directory — picks the newest `agent-vX.Y.Z` release, verifies it and runs its `install.sh` ([Upgrades](../../README.md#upgrades)); manually: download and verify the new release (step 2), `sudo ./install.sh` in the new directory |
+| Update | `./mucki-safe update` in the stack directory — picks the newest `agent-vX.Y.Z` release, verifies it and runs its `install.sh` ([Upgrades](../../README.md#upgrades)); manually: download and verify the new release (step 2), `sudo ./install.sh` in the new directory |
 | Remove | `sudo ./uninstall.sh` — keeps config, secret, policy, journal and wakeup directory |
 | Remove everything | `sudo ./uninstall.sh --purge` — refuses while the journal still holds jobs |
 

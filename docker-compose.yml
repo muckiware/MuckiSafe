@@ -1,11 +1,12 @@
 # MuckiSafe — self-hosted backup & maintenance server
 #
-# Quick start:
-#   curl -O https://raw.githubusercontent.com/muckiware/MuckiSafe/main/docker-compose.yml
-#   curl -O https://raw.githubusercontent.com/muckiware/MuckiSafe/main/.env.example
-#   cp .env.example .env        # edit values!
+# Quick start (downloads this file, .env with generated secrets, host agent):
+#   curl -fLO https://raw.githubusercontent.com/muckiware/MuckiSafe/main/mucki-safe
+#   chmod +x mucki-safe && ./mucki-safe install
+#   # adjust .env (APP_URL, BACKUP_REPOS_PATH, ...), then:
 #   docker compose up -d
-#   -> http://localhost:8080/admin
+# Updates:
+#   ./mucki-safe update
 #
 # Build the image yourself instead of pulling:
 #   git clone https://github.com/muckiware/MuckiSafe.git && cd MuckiSafe
