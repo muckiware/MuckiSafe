@@ -32,13 +32,16 @@ What you get:
   the image contains neither the agent nor a Go toolchain.
 - **MuckiSafePlugin** (`muckiware/muckisafe-plugin`) — MuckiSafe extension of the
   administration
+- **MuckiTeamsPlugin** (`muckiware/teams-plugin`) — Microsoft Teams channels
+  (incoming webhooks via the Teams *Workflows* app) and the flow action
+  *Send Teams message*, e.g. to report backup results to a Teams channel
 - **Node.js 22** and **Composer 2.7.7** inside the container for console and build tasks
 - **MySQL 8.4** and a **Supercronic scheduler** for Shopware background jobs
 - Optional **SSH access** as `root`, secured exclusively with one or more public keys
 - First-boot installation: system + plugins + admin user are created automatically from
   environment variables — no SQL dump, no manual `system:install`
 
-Every release contains the newest mutually compatible releases of the five
+Every release contains the newest mutually compatible releases of the six
 plugins; the exact versions are listed in the
 [release notes](https://github.com/muckiware/MuckiSafe/releases) and in
 `/var/www/html/.muckisafe-versions` inside the container.
@@ -241,6 +244,27 @@ docker compose logs -f scheduler
 
 `flock` prevents a second copy of the same command from starting while the
 previous invocation is still running.
+
+## Microsoft Teams notifications
+
+MuckiTeamsPlugin sends flow messages to Microsoft Teams channels. Setup
+(details in the [plugin README](https://github.com/muckiware/MuckiTeams)):
+
+1. In Teams, create a webhook with the *Workflows* app (template
+   *Send webhook alerts to a channel*) and copy its URL.
+2. In the administration, open *Settings → Extensions → Teams channels*, add a
+   channel with that URL and use *Send test message*.
+3. Add the flow action *Send Teams message* to a flow and pick channel and
+   mail template.
+
+Things to know in MuckiSafe:
+
+- Messages are sent by the `scheduler` service's `messenger:consume` run, so
+  they arrive with a delay of up to `MESSENGER_CRON` (default five minutes).
+- Webhook URLs are stored encrypted with a key derived from `APP_SECRET`. If
+  `APP_SECRET` changes, every channel URL must be entered again.
+- With MuckiLogPlugin (part of the image) the plugin logs to
+  `var/log/teams.muwa.log`; webhook URLs and message texts are never logged.
 
 ## Backup repositories on the host
 
@@ -729,10 +753,11 @@ The build context is the MuckiSafe repository with the muckidrive platform clone
 into `./muckidrive` (the CI workflow does exactly this). The Dockerfile copies
 the platform skeleton from `muckidrive/`, then adds the Muckiware plugins at
 build time via one `composer require` from Packagist (MuckiFacilityPlugin,
-MuckiFacilityMenuPlugin, MuckiLogPlugin, MuckiSafeAgentPlugin, MuckiSafePlugin).
+MuckiFacilityMenuPlugin, MuckiLogPlugin, MuckiSafeAgentPlugin, MuckiSafePlugin,
+MuckiTeamsPlugin).
 Their versions are composer constraints passed as build args
 (`FACILITY_PLUGIN_VERSION`, `FACILITY_MENU_PLUGIN_VERSION`, `LOG_PLUGIN_VERSION`,
-`AGENT_PLUGIN_VERSION`, `MUCKISAFE_PLUGIN_VERSION`);
+`AGENT_PLUGIN_VERSION`, `MUCKISAFE_PLUGIN_VERSION`, `TEAMS_PLUGIN_VERSION`);
 the default `*` makes composer pick the newest stable release of each plugin
 that is compatible with the others. Pass e.g.
 `--build-arg FACILITY_PLUGIN_VERSION=0.9.0` to pin one. Local plugin checkouts
@@ -771,13 +796,13 @@ plugin versions inside the image.
 | Trigger | Result |
 |---|---|
 | Git tag `vX.Y.Z` pushed manually (changes to MuckiSafe itself) | release `vX.Y.Z` |
-| Release of muckidrive, core, master, MuckiLogPlugin, MuckiFacilityPlugin, MuckiFacilityMenuPlugin, MuckiSafeAgentPlugin or MuckiSafePlugin | next patch release, created automatically |
+| Release of muckidrive, core, master, MuckiLogPlugin, MuckiFacilityPlugin, MuckiFacilityMenuPlugin, MuckiSafeAgentPlugin, MuckiSafePlugin or MuckiTeamsPlugin | next patch release, created automatically |
 | *Run workflow* on `main` (optional `muckidrive_ref` input) | next patch release |
 | Push to `main`, pull request | test build (`linux/amd64`), nothing is published |
 
 Every build uses the latest release tag of muckidrive; only an explicit
 `muckidrive_ref` (platform release event or manual input) overrides it.
-`muckiware/core`, `muckiware/master` and the five plugins are resolved by
+`muckiware/core`, `muckiware/master` and the six plugins are resolved by
 composer at build time (muckidrive does not commit a `composer.lock`): each
 plugin gets its newest stable release that is compatible with the others. A
 plugin release pins only that plugin to the released version, so the build
@@ -801,6 +826,7 @@ The component repositories start a release with a `repository_dispatch` event:
 | [muckiware/MuckiFacilityMenuPlugin](https://github.com/muckiware/MuckiFacilityMenuPlugin) | `muckifacility-menu-plugin-release` | `package`, `ref` |
 | [muckiware/MuckiSafeAgentPlugin](https://github.com/muckiware/MuckiSafeAgentPlugin) | `muckisafe-agent-plugin-release` | `package` (`muckiware/mucki-safe-agent-plugin`), `ref` |
 | MuckiSafePlugin repository | `muckisafe-plugin-release` | `package` (`muckiware/muckisafe-plugin`), `ref` |
+| [muckiware/MuckiTeams](https://github.com/muckiware/MuckiTeams) | `muckiteams-plugin-release` | `package` (`muckiware/teams-plugin`), `ref` |
 
 Releases are queued, so components released together do not build in parallel
 or receive the same version number; when several are waiting, only the newest

@@ -20,6 +20,7 @@ FACILITY_MENU_PLUGIN_VERSION='*'
 LOG_PLUGIN_VERSION='*'
 AGENT_PLUGIN_VERSION='*'
 MUCKISAFE_PLUGIN_VERSION='*'
+TEAMS_PLUGIN_VERSION='*'
 
 EVENT_ACTION="${EVENT_ACTION:-}"
 TRIGGER_PACKAGE="${TRIGGER_PACKAGE:-}"
@@ -38,6 +39,7 @@ expected_package() {
         muckilog-plugin-release)           echo muckiware/log-plugin ;;
         muckisafe-agent-plugin-release)    echo muckiware/mucki-safe-agent-plugin ;;
         muckisafe-plugin-release)          echo muckiware/muckisafe-plugin ;;
+        muckiteams-plugin-release)         echo muckiware/teams-plugin ;;
     esac
 }
 
@@ -62,6 +64,7 @@ if [ -n "$expected" ]; then
         muckiware/log-plugin)              LOG_PLUGIN_VERSION="$version" ;;
         muckiware/mucki-safe-agent-plugin) AGENT_PLUGIN_VERSION="$version" ;;
         muckiware/muckisafe-plugin)        MUCKISAFE_PLUGIN_VERSION="$version" ;;
+        muckiware/teams-plugin)            TEAMS_PLUGIN_VERSION="$version" ;;
     esac
 fi
 
@@ -70,3 +73,4 @@ printf 'FACILITY_MENU_PLUGIN_VERSION=%s\n' "$FACILITY_MENU_PLUGIN_VERSION"
 printf 'LOG_PLUGIN_VERSION=%s\n' "$LOG_PLUGIN_VERSION"
 printf 'AGENT_PLUGIN_VERSION=%s\n' "$AGENT_PLUGIN_VERSION"
 printf 'MUCKISAFE_PLUGIN_VERSION=%s\n' "$MUCKISAFE_PLUGIN_VERSION"
+printf 'TEAMS_PLUGIN_VERSION=%s\n' "$TEAMS_PLUGIN_VERSION"

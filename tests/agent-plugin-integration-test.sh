@@ -94,12 +94,14 @@ check_resolver() {
     # every other plugin keeps floating.
     expect_pins "$EVENT v1.2.3" "$EVENT" "$PACKAGE" v1.2.3 \
         'AGENT_PLUGIN_VERSION=1.2.3' 'FACILITY_PLUGIN_VERSION=*' 'FACILITY_MENU_PLUGIN_VERSION=*' 'LOG_PLUGIN_VERSION=*'
-    [ "$(resolve "$EVENT" "$PACKAGE" v1.2.3 2>/dev/null | grep -c .)" = 4 ] ||
-        fail "the resolver must print exactly the four plugin version lines"
+    [ "$(resolve "$EVENT" "$PACKAGE" v1.2.3 2>/dev/null | grep -c .)" = 6 ] ||
+        fail "the resolver must print exactly the six plugin version lines"
     expect_pins "$EVENT without v" "$EVENT" "$PACKAGE" 2.0.10 'AGENT_PLUGIN_VERSION=2.0.10'
     expect_pins "an untriggered build" '' '' '' 'AGENT_PLUGIN_VERSION=*' 'FACILITY_PLUGIN_VERSION=*'
     expect_pins "a facility release" muckifacility-plugin-release muckiware/facility-plugin v0.11.2 \
         'FACILITY_PLUGIN_VERSION=0.11.2' 'AGENT_PLUGIN_VERSION=*'
+    expect_pins "a teams release" muckiteams-plugin-release muckiware/teams-plugin v1.0.0 \
+        'TEAMS_PLUGIN_VERSION=1.0.0' 'AGENT_PLUGIN_VERSION=*' 'MUCKISAFE_PLUGIN_VERSION=*'
     check_resolver_rejects
 }
 

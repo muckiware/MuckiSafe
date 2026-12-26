@@ -31,6 +31,7 @@ on:
       - muckifacility-menu-plugin-release
       - muckisafe-agent-plugin-release
       - muckisafe-plugin-release
+      - muckiteams-plugin-release
   workflow_dispatch:
     inputs:
       muckidrive_ref:
@@ -194,6 +195,7 @@ jobs:
             LOG_PLUGIN_VERSION=${{ env.LOG_PLUGIN_VERSION }}
             AGENT_PLUGIN_VERSION=${{ env.AGENT_PLUGIN_VERSION }}
             MUCKISAFE_PLUGIN_VERSION=${{ env.MUCKISAFE_PLUGIN_VERSION }}
+            TEAMS_PLUGIN_VERSION=${{ env.TEAMS_PLUGIN_VERSION }}
             MUCKISAFE_VERSION=${{ steps.plan.outputs.version || 'check' }}
             CACHE_BUST=${{ github.run_id }}-${{ github.run_attempt }}
           push: ${{ steps.plan.outputs.publish == 'true' }}
