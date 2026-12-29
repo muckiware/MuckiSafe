@@ -10,6 +10,16 @@
 
 **Spec:** `docs/superpowers/specs/2026-12-28-time-machine-service-design.md`
 
+## Execution Mode
+
+Decided by Torsten on 2026-12-29; takes precedence over the continuous execution described in the sub-skills above.
+
+- Implement exactly one task at a time, in the order of this plan. No parallel tasks and no preparatory work for a later task.
+- A task ends with its tests run and its commit made. Then stop and report: what changed (files, commit), the test output, deviations from the plan and open points.
+- Start the next task only after Torsten's explicit approval in the conversation. An approval covers one task only; passing tests, silence or an answer to a question are not an approval.
+- Requested changes belong to the current task: implement them, rerun its tests, commit, report again and wait again.
+- The start of Task 1 needs approval as well. Pushing and opening the pull request happen only in Task 6, after its approval.
+
 ## Global Constraints
 
 - Source artifacts are copied from Torsten's Mac (`~/shopdev/timemachine-poc/`: `Dockerfile`, `smb.conf`, `entrypoint.sh`, `mac-fix-tm-keychain.sh`) and then changed only as this plan states; nothing is re-created from memory.
@@ -26,6 +36,7 @@
 - A users file with Windows line endings (`\r`), blank lines or `#` comments must not create users named `\r` or fail; invalid user names (not `[a-z0-9_-]`, or starting with a digit) abort the container with a clear message. Pinned in Task 3.
 - A data folder the operator pre-created with mode `0700` must still work (mount root set to `0755` at start). Pinned in Task 3.
 - A host port already in use must fail with Compose's port error, not with a half-started stack; the README names the check. Pinned in Task 4 (documentation assertion); the behaviour is Compose's own.
+- A restored sparsebundle must belong to the Samba user, and must never be merged into an existing one: the README restores on the host as root, sets the old image aside and takes the owner from the user folder. Pinned in Task 4 (documentation assertions) and proven in Task 5 (drill).
 - A Mac larger than the cap fails its backup; the README states the N x cap worst case and the exclusion step. Pinned in Task 4 (documentation assertion).
 
 ---
@@ -175,7 +186,7 @@ git commit -m "Prove the timemachine service end to end"
 
 - [ ] **Step 1: Extend the failing test**
 
-Append assertions: `docs/time-machine/README.md` exists and contains `smb://<user>@<host>:<port>/timemachine`, `Add Volume`, `mac-fix-tm-keychain.sh`, `tmutil startbackup`, `N x`, `power loss`, `host system backup`, `git checkout`, `ss -ltnp`; `docs/time-machine/mac-fix-tm-keychain.sh` contains `-T /System/Library/CoreServices/NetAuthAgent.app`, `-T /System/Library/CoreServices/TimeMachine/backupd`, `-T /System/Library/CoreServices/TimeMachine/backupd-helper`, `-P "$TM_PORT"`, `/Library/Keychains/System.keychain`, and passes `sh -n`.
+Append assertions: `docs/time-machine/README.md` exists and contains `smb://<user>@<host>:<port>/timemachine`, `Add Volume`, `mac-fix-tm-keychain.sh`, `tmutil startbackup`, `N x`, `power loss`, `host system backup`, `git checkout`, `ss -ltnp`, `## Restore`, `stop timemachine`, `--sparse`, `chown -R --reference=`, `Migration Assistant`; `docs/time-machine/mac-fix-tm-keychain.sh` contains `-T /System/Library/CoreServices/NetAuthAgent.app`, `-T /System/Library/CoreServices/TimeMachine/backupd`, `-T /System/Library/CoreServices/TimeMachine/backupd-helper`, `-P "$TM_PORT"`, `/Library/Keychains/System.keychain`, and passes `sh -n`.
 
 - [ ] **Step 2: Run test to verify it fails**
 
@@ -183,13 +194,52 @@ Run: `bash tests/timemachine-wiring-test.sh` -> FAIL on the missing docs.
 
 - [ ] **Step 3: Write the docs**
 
-`docs/time-machine/README.md` in the repository's kit order: purpose; host detour (disk mount and `TIME_MACHINE_PATH`, port check `ss -ltnp | grep -E ':<port>\s'`, firewall rule from the Mac's network to the host port, a host Samba on 445 as the reason for 1445, `mucki-safe` installer users need a git checkout or a manual download of `docker-compose.timemachine.yml` and `docker/timemachine/`); flow; files; installation (users file `macuser=password`, mode 600, lower-case names, start command, `up -d --force-recreate timemachine` after changing users or variables); test (the in-container write test from the spec recipe); Mac steps (Finder mount with port, Time Machine GUI Add Volume, never `tmutil setdestination` with a URL, keychain script, `tmutil startbackup`, exclusions because every Mac sees the full cap and the disk must hold N x cap); wiring into MuckiSafe (host system backup, further host path, dedicated backup set, nightly schedule); behaviour and caveats (a snapshot during a Mac backup equals a power loss for the restored image; Stage 2 stops the container; restore path). Copy `~/Desktop/mac-fix-tm-keychain.sh` to `docs/time-machine/mac-fix-tm-keychain.sh` unchanged except the header comment pointing at this README.
+`docs/time-machine/README.md` in the repository's kit order: purpose; host detour (disk mount and `TIME_MACHINE_PATH`, port check `ss -ltnp | grep -E ':<port>\s'`, firewall rule from the Mac's network to the host port, a host Samba on 445 as the reason for 1445, `mucki-safe` installer users need a git checkout or a manual download of `docker-compose.timemachine.yml` and `docker/timemachine/`); flow; files; installation (users file `macuser=password`, mode 600, lower-case names, start command, `up -d --force-recreate timemachine` after changing users or variables); test (the in-container write test from the spec recipe); Mac steps (Finder mount with port, Time Machine GUI Add Volume, never `tmutil setdestination` with a URL, keychain script, `tmutil startbackup`, exclusions because every Mac sees the full cap and the disk must hold N x cap); wiring into MuckiSafe (host system backup, further host path, dedicated backup set, nightly schedule); behaviour and caveats (a snapshot during a Mac backup equals a power loss for the restored image; Stage 2 stops the container). Copy `~/Desktop/mac-fix-tm-keychain.sh` to `docs/time-machine/mac-fix-tm-keychain.sh` unchanged except the header comment pointing at this README.
 
-- [ ] **Step 4: Run tests to verify they pass**
+- [ ] **Step 4: Write the restore section**
+
+Add `## Restore` to `docs/time-machine/README.md` with the two cases from the spec: case A (sparsebundle intact: Time Machine or Migration Assistant on the Mac, MuckiSafe not involved) and case B (bring it back from restic, on the host as root). State why the MuckiSafe admin restore is unsuitable (`www-data`, uid 33, no write path to the folder), that the disk must hold both sparsebundles, and that restic 0.15 or newer is required. Case B, with the prerequisite that automatic backups are off on every Mac using the target, no backup is running and the backup set's schedule is paused:
+
+```bash
+# Run as root in the MuckiSafe checkout; adjust the first four values.
+TM_PATH=/mnt/data/timemachine          # absolute host path of TIME_MACHINE_PATH
+TM_USER=macuser                        # affected line of the users file
+REPO=/path/to/backup-repos/host-timemachine
+SNAPSHOT=latest                        # or an ID from "restic snapshots"
+WORK="${TM_PATH}-restore"              # same filesystem, outside TM_PATH
+
+restic version                         # must be 0.15 or newer
+restic -r "$REPO" snapshots
+restic -r "$REPO" ls "$SNAPSHOT" "/host$TM_PATH/$TM_USER"
+
+# 1. Disconnect the Macs
+docker compose -f docker-compose.yml -f docker-compose.timemachine.yml stop timemachine
+
+# 2. Restore into the staging folder
+install -d -m 0700 "$WORK" "$WORK/old"
+restic -r "$REPO" restore "$SNAPSHOT" --target "$WORK/new" \
+  --include "/host$TM_PATH/$TM_USER" --sparse
+ls "$WORK/new/host$TM_PATH/$TM_USER"   # must list the .sparsebundle; stop here if not
+
+# 3. Set the current sparsebundle aside, put the restored one in place
+BUNDLE="Name of the Mac.sparsebundle"  # exactly as listed above
+[ ! -e "$TM_PATH/$TM_USER/$BUNDLE" ] || mv "$TM_PATH/$TM_USER/$BUNDLE" "$WORK/old/"
+mv "$WORK/new/host$TM_PATH/$TM_USER/$BUNDLE" "$TM_PATH/$TM_USER/"
+
+# 4. Ownership from the user folder (uids may have changed since the snapshot)
+chown -R --reference="$TM_PATH/$TM_USER" "$TM_PATH/$TM_USER/$BUNDLE"
+
+# 5. Start the service again
+docker compose -f docker-compose.yml -f docker-compose.timemachine.yml start timemachine
+```
+
+After the block: if the user folder itself is gone, start the container once before step 3 so the entrypoint creates it, then stop it again. On the Mac, mount the share in Finder, check the backup list in Time Machine, restore one file, and only then turn automatic backups and the backup set's schedule on again and delete `$WORK`. If the Mac rejects the image, repeat with an older snapshot (one taken during a Mac backup equals a power loss). Also state: append new Macs at the end of the users file, because uids follow the line order.
+
+- [ ] **Step 5: Run tests to verify they pass**
 
 Run: `bash tests/timemachine-wiring-test.sh && bash tests/timemachine-integration-test.sh` -> both pass.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
 git add docs/time-machine tests/timemachine-wiring-test.sh
@@ -198,8 +248,28 @@ git commit -m "Document the Time Machine service and the Mac setup"
 
 ---
 
-### Task 5: Whole-branch verification
+### Task 5: Restore drill (with Torsten, real server and Mac)
+
+**Files:**
+- Modify: `docs/time-machine/README.md` (corrections and the drill result)
+
+Needs a person at the Mac; an agent prepares the commands and must not mark this task done without the observed results. The drill interrupts Time Machine on the target, so agree on the time first.
+
+- [ ] **Step 1:** With no Mac backup running, run the dedicated backup set once; note the snapshot ID, and pick a test file on the Mac that is contained in the Time Machine backup.
+- [ ] **Step 2:** Follow `## Restore`, case B, literally as written in the README with that snapshot. The previous sparsebundle stays in `$WORK/old` as the way back.
+- [ ] **Step 3:** Verify: owner of the restored sparsebundle equals the user folder's; `du -sh` of both copies is similar (holes kept); the Mac lists the backups; the test file restores with identical `shasum -a 256`; a new `tmutil startbackup` completes without starting a fresh backup history.
+- [ ] **Step 4:** Check without restoring anything whether macOS Recovery can reach `smb://<user>@<host>:<port>/timemachine` on the non-default port; write the result into the README (until proven: Migration Assistant for a whole Mac).
+- [ ] **Step 5:** If a check fails, move the previous sparsebundle back, fix the README and repeat. When all pass, delete `$WORK` with Torsten's consent, note date, macOS and restic version in the README and commit:
+
+```bash
+git add docs/time-machine/README.md
+git commit -m "Verify the Time Machine restore procedure"
+```
+
+---
+
+### Task 6: Whole-branch verification
 
 - [ ] **Step 1:** On a clean checkout of the branch run `bash tests/compose-config-test.sh`, `bash tests/ssh-integration-test.sh`, `bash tests/timemachine-wiring-test.sh`, `bash tests/timemachine-integration-test.sh`; all print their passed line.
 - [ ] **Step 2:** `docker compose -f docker-compose.yml -f docker-compose.timemachine.yml config --quiet` succeeds; `grep -n 'docker.sock' docker-compose.timemachine.yml` prints nothing.
-- [ ] **Step 3:** Commit the spec and this plan if not yet committed (`git add docs/superpowers && git commit -m "Add Time Machine service design and plan"`), open the pull request against `main`, link the spec and paste the integration test output into its description.
+- [ ] **Step 3:** Commit the spec and this plan if not yet committed (`git add docs/superpowers && git commit -m "Add Time Machine service design and plan"`), open the pull request against `main`, link the spec and paste the integration test output and the result of the restore drill into its description.

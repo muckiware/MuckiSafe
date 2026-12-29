@@ -1,6 +1,6 @@
 # Time Machine targets in the MuckiSafe stack — Stage 1: the `timemachine` service
 
-Status: approved by Torsten Freyda on 2026-12-28 · Date: 2026-12-28 · Author: Henry (Hermes Agent) with Torsten Freyda
+Status: approved by Torsten Freyda on 2026-12-28; restore procedure added on 2026-12-29 at his request · Date: 2026-12-28 · Author: Henry (Hermes Agent) with Torsten Freyda
 
 ## Intent
 
@@ -45,6 +45,8 @@ plans.
 4. A Mac owner can register the target from a README without Henry: host prerequisites
    (disk, firewall), Finder mount with port, Time Machine GUI, keychain script.
 5. The service is covered by shell tests in `tests/` in the style of the existing ones.
+6. An operator can bring a sparsebundle back from a restic snapshot with a step-by-step
+   procedure that has been carried out once for real.
 
 ## Non-goals (Stage 2 and later, separate plans)
 
@@ -182,8 +184,40 @@ plans.
 2. Mac: Finder `Cmd+K` → `smb://macuser@<host>:<port>/timemachine` → System Settings →
    Time Machine → Add Volume → `timemachine` → password; then the keychain script; then
    `tmutil startbackup`. Exclusions: the Mac's total must fit the cap.
-3. Restore: restic restore brings the sparsebundle back into the share; the Mac browses
-   it with Time Machine or Migration Assistant.
+3. Restore: see "Restore" below.
+
+### Restore (documented, not automated)
+
+**Case A - the sparsebundle on the server is intact.** The Mac restores directly with Time
+Machine (single files) or Migration Assistant (whole Mac). MuckiSafe is not involved.
+
+**Case B - the sparsebundle is lost, damaged or too new.** The operator brings it back from
+a restic snapshot **on the host, as root**. The MuckiSafe admin restore is unsuitable: it
+runs as `www-data` (uid 33), loses the Samba user's ownership and cannot write to the Time
+Machine folder (anti-goal: no write path from `app`/`scheduler`).
+
+1. Turn off automatic backups on every Mac that uses the target and wait for a running
+   backup to end; then stop the `timemachine` container (this disconnects all Macs) and
+   pause the schedule of the backup set.
+2. Pick the snapshot. Paths in it start with `/host` followed by the host path of
+   `TIME_MACHINE_PATH`. Prefer a snapshot taken while no Mac was backing up.
+3. Restore only the affected user's folder into a staging folder on the **same filesystem**
+   as `TIME_MACHINE_PATH` but outside it, with `--sparse` so holes stay holes.
+4. Move the current sparsebundle aside (outside `TIME_MACHINE_PATH`), never overwrite or
+   merge it: a mix of old and new bands is a corrupt image.
+5. Move the restored sparsebundle into the user's folder and set its ownership recursively
+   from that folder. Uids follow the line order of the users file, so the numeric owner in
+   an old snapshot can be wrong, and the entrypoint corrects only the folder itself.
+6. Start the container; on the Mac check the backup list, restore one file, then turn
+   automatic backups on again. Delete the old copy and the staging folder only after that.
+
+The disk needs room for the current and the restored sparsebundle at the same time. The
+host needs restic 0.15 or newer (`restore --sparse`).
+
+Not proven by the PoC, therefore covered by the restore drill (plan, Task 5): that macOS
+accepts a sparsebundle restored from restic, and whether macOS Recovery can reach the share
+on a non-default port. Until the drill has shown the latter, the README names Migration
+Assistant as the way to restore a whole Mac.
 
 ### Wiring into MuckiSafe backups
 
@@ -224,6 +258,9 @@ a user equals the plain text in the file; the file is read-only inside the conta
   served by Stage 1; the README documents the git-checkout/manual-download path. Extending
   the installer stays unchanged (Torsten's decision of 2026-12-28); the installer learns the
   feature when Stage 2 publishes the image from CI.
+
+- Restore from restic is a documented host procedure as root, not a MuckiSafe function;
+  new Macs are appended at the end of the users file so existing uids stay stable.
 
 ## Left to the builder
 
