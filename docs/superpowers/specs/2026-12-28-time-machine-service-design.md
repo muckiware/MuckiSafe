@@ -152,8 +152,8 @@ plans.
 - `.gitignore` — `timemachine-users.txt`, `timemachine-data/`.
 - `docs/time-machine/README.md` — purpose → host detour → flow → files → installation →
   test → wiring → behavior (kit README pattern), including the Mac steps and the keychain
-  script `docs/time-machine/mac-fix-tm-keychain.sh` (defaults: host `192.168.10.11`, user
-  `torsten`, port `1445` → documented as "edit the three variables at the top").
+  script `docs/time-machine/mac-fix-tm-keychain.sh` (defaults: host `192.168.1.10`, user
+  `macuser`, port `1445` → documented as "edit the three variables at the top").
 - `README.md` — a section "Time Machine targets (optional)" after "SSH access": what it
   is, the override command, the three variables, link to `docs/time-machine/README.md`,
   and the host-system-backup wiring.
