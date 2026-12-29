@@ -138,6 +138,9 @@ assert_contains "$readme" 'ss -ltnp'
 assert_contains "$readme" 'Mucki Agent > Setups'
 assert_contains "$readme" 'muckisafe-timemachine-1'
 assert_contains "$readme" '0.11.0'
+assert_contains "$readme" 'absolute host path'
+# An aborted run leaves the container stopped; the reader needs the way back.
+assert_contains "$readme" 'docker compose up -d timemachine'
 if grep -Fq 'Stage 2 will stop' "$readme"; then
     fail "$readme still announces the container stop for stage 2"
 fi

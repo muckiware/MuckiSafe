@@ -268,18 +268,25 @@ Requirements: MuckiSafeAgentPlugin 0.11.0 or later and an installed host agent
 0.9.0 or later, on the same host as MuckiSafe.
 
 1. Create a Facility repository for the Time Machine backups.
-2. In the administration open **Mucki Agent > Setups**, create a setup and choose
-   the template **Time Machine**.
-3. Enter the container name, usually `muckisafe-timemachine-1`
-   (`docker compose ps timemachine` shows it), and as folder the value of
-   `TIME_MACHINE_PATH`, for example `/mnt/backup/timemachine`, without `/host`.
-   Never enter `app`, `scheduler` or `db`: stopping one of them aborts the backup.
-4. Confirm that the agent and MuckiSafe run on the same host. The setup must show
-   the read mode `capability`. With `acl` the backup stays incomplete, because
-   Samba resets the user folders to `0700` on every start.
-5. Install the generated policy on the host with the commands the wizard shows.
-6. Assign the hooks to the repository and leave "Fail backup on error" switched
-   on. If the container cannot be stopped, the backup then does not start.
+2. In the administration open **Mucki Agent > Setups** (German: "Einrichtungen"),
+   create a setup and choose the template **Time Machine**.
+3. In the step "Host values", enter
+   - the container name, usually `muckisafe-timemachine-1`
+     (`docker compose ps timemachine` shows it). Never enter `app`, `scheduler` or
+     `db`: stopping one of them aborts the backup.
+   - as folder the absolute host path of `TIME_MACHINE_PATH`, for example
+     `/mnt/backup/timemachine`, without `/host`. If you kept the default
+     `./timemachine-data`, enter `<stack directory>/timemachine-data`.
+4. In the same step, tick "Agent and MuckiSafe run on the same host". The step
+   "Options" must then show the read mode `capability`. With `acl` the backup
+   stays incomplete, because Samba resets the user folders to `0700` on every
+   start.
+5. In the step "Options", leave "Fail backup on error" switched on. If the
+   container cannot be stopped, the backup then does not start.
+6. Install the generated policy on the host with the commands the wizard shows.
+7. In the step "Hooks", select the repository and the agent. This needs the
+   privilege `muwa_agent.system_backup`, because the setup writes the folder into
+   the repository.
 
 If you rename the Compose project, the container name changes. Update it in the
 setup and install the policy again.
@@ -291,9 +298,9 @@ host agent, but the container keeps running. If a Mac writes during the backup,
 the snapshot is in the state of a power loss, see
 [Behavior and caveats](#behavior-and-caveats).
 
-Open **Mucki Agent > Systemsicherung** and add a further host path ("Weiteren
-Host-Pfad hinzufügen"): the value of `TIME_MACHINE_PATH`, for example
-`/mnt/backup/timemachine`, without `/host`.
+Open **Mucki Agent > System backup** (German: "Systemsicherung") and add a further
+host path: the absolute host path of `TIME_MACHINE_PATH` as in step 3 above, for
+example `/mnt/backup/timemachine`, without `/host`.
 
 ### Check
 
@@ -313,7 +320,13 @@ log must not contain `permission denied`, and restic must finish with exit code 
 - **With the setup "Time Machine"** the Macs cannot back up while the container is
   stopped, and a Mac backup that is running at that moment is aborted. The image
   in the snapshot is consistent in time, but in the state of an interrupted
-  connection. Schedule the backup for idle hours.
+  connection. Schedule the backup for idle hours. The first run reads everything
+  and can take hours.
+- **After an aborted run the container can stay stopped.** A failed backup still
+  starts it again, but not a run that was killed, for example by a reboot of the
+  host or by recreating `scheduler`. The Macs then have no target. Check with
+  `docker compose ps -a timemachine` and start it with
+  `docker compose up -d timemachine`.
 - **With the host system backup**, a snapshot during a Mac backup equals a power
   loss: the container keeps running while restic reads. Schedule the backup for
   idle hours and keep several snapshots, so that you can go back to an older one.

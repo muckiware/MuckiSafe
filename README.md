@@ -897,9 +897,13 @@ The component repositories start a release with a `repository_dispatch` event:
 | [muckiware/MuckiLogPlugin](https://github.com/muckiware/MuckiLogPlugin) | `muckilog-plugin-release` | `package`, `ref` |
 | [muckiware/MuckiFacilityPlugin](https://github.com/muckiware/MuckiFacilityPlugin) | `muckifacility-plugin-release` | `package`, `ref` |
 | [muckiware/MuckiFacilityMenuPlugin](https://github.com/muckiware/MuckiFacilityMenuPlugin) | `muckifacility-menu-plugin-release` | `package`, `ref` |
-| [muckiware/MuckiSafeAgentPlugin](https://github.com/muckiware/MuckiSafeAgentPlugin) | `muckisafe-agent-plugin-release` | `package` (`muckiware/mucki-safe-agent-plugin`), `ref` |
 | MuckiSafePlugin repository | `muckisafe-plugin-release` | `package` (`muckiware/muckisafe-plugin`), `ref` |
 | [muckiware/MuckiTeams](https://github.com/muckiware/MuckiTeams) | `muckiteams-plugin-release` | `package` (`muckiware/teams-plugin`), `ref` |
+
+A release of [muckiware/MuckiSafeAgentPlugin](https://github.com/muckiware/MuckiSafeAgentPlugin)
+does not start a build. Run the workflow `docker-publish.yml` by hand on `main`
+(*Run workflow*), or let the next release of another component pick it up. The
+workflow still accepts the event type `muckisafe-agent-plugin-release`.
 
 Releases are queued, so components released together do not build in parallel
 or receive the same version number; when several are waiting, only the newest

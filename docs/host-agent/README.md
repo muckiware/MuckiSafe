@@ -224,13 +224,11 @@ terminated, journalled and reported.
 
 Plugin and agent are released independently:
 
-- **Plugin** (`muckiware/mucki-safe-agent-plugin`, tags `vX.Y.Z`): every
-  release, once the version is listed on Packagist, sends the
-  `repository_dispatch` event `muckisafe-agent-plugin-release` (requires the
-  `MUCKISAFE_DISPATCH_TOKEN` secret in the plugin repository) with the payload
-  `{"package": "muckiware/mucki-safe-agent-plugin", "ref": "vX.Y.Z"}` to this
-  repository. That builds a new MuckiSafe image with exactly this plugin
-  version; update the stack with `docker compose pull && docker compose up -d`.
+- **Plugin** (`muckiware/mucki-safe-agent-plugin`, tags `vX.Y.Z`): a
+  release does not build a new MuckiSafe image by itself. The next image build
+  contains the newest version listed on Packagist; maintainers start it by hand
+  ([Release events](../../README.md#release-events)). Then update the stack with
+  `docker compose pull && docker compose up -d`.
 - **Agent** (tags `agent-vX.Y.Z`): a GitHub release with the tarball and its
   checksum only — neither Packagist nor the image contain it. Update hosts as
   described under *Operation*.
