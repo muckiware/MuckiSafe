@@ -20,6 +20,16 @@
 - Documentation is English (repository style); scripts are ASCII-only, `set -eu` (`-euo pipefail` for bash tests), mode 755 for executables.
 - Test scripts follow `tests/compose-config-test.sh` (compose rendering with `jq`) and `tests/ssh-integration-test.sh` (`fail`, `assert_contains`).
 
+## Execution Mode
+
+This section takes precedence over the continuous execution described in the sub-skills named above.
+
+- Implement exactly one task at a time, in order (Task 1 to Task 5); never run tasks in parallel.
+- A task ends with its last step, including its commit. Then stop and report: what changed, the commit, the test commands with their actual results, and any deviation from this plan or open question.
+- Start the next task only after Torsten has explicitly approved it. An approval covers the next task only, not the ones after it. Do not prepare the next task while waiting.
+- Feedback instead of an approval is worked into the current task, retested and reported again; then wait again.
+- If a task cannot be completed as planned, stop and ask instead of moving on.
+
 ## Review Focus
 
 - A users line whose password contains `=` or spaces must keep the whole password: the entrypoint splits each line at the **first** `=` only. Pinned in Task 1's test and Task 3's integration test.
