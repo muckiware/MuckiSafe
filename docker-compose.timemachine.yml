@@ -29,5 +29,11 @@ services:
       - ${TIME_MACHINE_PATH:-./timemachine-data}:/shares/tm
       - ${TIME_MACHINE_USERS_FILE:-./timemachine-users.txt}:/run/secrets/tm_users:ro
     cap_drop: ["ALL"]
-    cap_add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "SETFCAP"]
+    # Smallest list that passes tests/timemachine-integration-test.sh:
+    # CHOWN, FOWNER and DAC_OVERRIDE prepare the user folders also when the data
+    # folder belongs to another host user; SETUID and SETGID let smbd act as the
+    # Samba user.
+    cap_add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID"]
     security_opt: ["no-new-privileges:true"]
+    # No "read_only: true": the entrypoint creates the accounts in /etc/passwd and
+    # /etc/group at every start. A tmpfs over /etc would hide the files of the image.

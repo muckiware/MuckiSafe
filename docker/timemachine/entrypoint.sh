@@ -39,9 +39,14 @@ while IFS= read -r line || [ -n "$line" ]; do
         exit 1
     fi
 
-    # Users already exist when the container is restarted, not recreated.
-    id "$user" >/dev/null 2>&1 \
-        || useradd --no-create-home --shell /usr/sbin/nologin -u "$uid" "$user"
+    # Users already exist when the container is restarted, not recreated. Any
+    # other existing account (root, backup, ...) belongs to the image.
+    if ! id "$user" >/dev/null 2>&1; then
+        useradd --no-create-home --shell /usr/sbin/nologin -u "$uid" "$user"
+    elif ! id -nG "$user" | grep -qw tmusers; then
+        echo "timemachine: line $line_no in users file: '$user' is a system account, use another name" >&2
+        exit 1
+    fi
     # Counts every line, so the uid follows from the position in the file.
     uid=$((uid + 1))
     usermod -aG tmusers "$user"
