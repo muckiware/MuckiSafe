@@ -7,8 +7,8 @@
 # Vollstaendige Anleitung: README.md in diesem Ordner (docs/time-machine/).
 set -eu
 
-TM_HOST="${TM_HOST:-192.168.10.11}"
-TM_USER="${TM_USER:-torsten}"
+TM_HOST="${TM_HOST:-192.168.1.10}"
+TM_USER="${TM_USER:-macuser}"
 TM_SHARE="${TM_SHARE:-timemachine}"
 TM_PORT="${TM_PORT:-1445}"   # 445 ist auf dem Server belegt; leer lassen nur bei Port 445
 

@@ -153,6 +153,9 @@ grep -Eq -- '-T /System/Library/CoreServices/TimeMachine/backupd$' "$keychain_sc
     || fail "$keychain_script lacks the grant for backupd"
 assert_contains "$keychain_script" '-T /System/Library/CoreServices/TimeMachine/backupd-helper'
 assert_contains "$keychain_script" '-P "$TM_PORT"'
+# Example values as in the README, never those of a real installation.
+assert_contains "$keychain_script" 'TM_HOST="${TM_HOST:-192.168.1.10}"'
+assert_contains "$keychain_script" 'TM_USER="${TM_USER:-macuser}"'
 sh -n "$keychain_script" || fail "$keychain_script has a syntax error"
 
 echo "Time Machine wiring tests passed"
