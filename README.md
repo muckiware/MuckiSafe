@@ -212,6 +212,52 @@ restore file ownership so the web server keeps working:
 docker compose exec app chown -R www-data:www-data var public
 ```
 
+## Time Machine targets (optional)
+
+Macs can back up to the MuckiSafe host with the Time Machine built into macOS.
+The optional service `timemachine` is a small Samba server in its own image,
+built locally from `docker/timemachine/`. Every Mac gets its own account and a
+private folder; connections are always encrypted.
+
+The `mucki-safe` installer does not deliver this feature yet: you need a git
+checkout of this repository.
+
+Create the users file with one `macuser=password` line per Mac (lower-case user
+names), then start the service:
+
+```bash
+install -m 600 /dev/null timemachine-users.txt
+nano timemachine-users.txt
+docker compose -f docker-compose.yml -f docker-compose.timemachine.yml up -d --build timemachine
+```
+
+After changing the users file or a variable, run the last command again with
+`--force-recreate`. To include the service in every `docker compose` call, add
+`docker-compose.timemachine.yml` to `COMPOSE_FILE` in `.env`.
+
+| Variable | Default | Description |
+|---|---|---|
+| `TIME_MACHINE_PORT` | `1445` | Host port; not `445`, which is taken on hosts that run their own Samba |
+| `TIME_MACHINE_PATH` | `./timemachine-data` | Host directory for the backups |
+| `TIME_MACHINE_USERS_FILE` | `./timemachine-users.txt` | Host file with the accounts, mode `0600` |
+| `TIME_MACHINE_MAX_SIZE` | `200G` | Size cap **per Mac** |
+| `TIME_MACHINE_WORKGROUP` | `MUCKISAFE` | SMB workgroup |
+| `TIME_MACHINE_NETBIOS` | `muckisafe-timemachine` | NetBIOS name of the server |
+| `TIME_MACHINE_LOG_LEVEL` | `3` | Samba log level; `3` also logs failed logins |
+| `TIME_MACHINE_UID_BASE` | `2000` | First uid for the Samba users |
+| `TIME_MACHINE_IMAGE_TAG` | `local` | Tag of the locally built image |
+
+**Disk space:** the cap applies to each Mac, not to all of them together. With N
+Macs the disk must hold N x cap.
+
+**Protecting the backups with MuckiSafe:** add the host path of
+`TIME_MACHINE_PATH` as a further host path of the
+[host system backup](#host-system-backup). A dedicated backup set with its own
+repository is recommended, because the data is large and changes hourly.
+
+Setting up the Mac, firewall, tests and caveats:
+[docs/time-machine/README.md](docs/time-machine/README.md).
+
 ## Services
 
 | Service | Purpose |
@@ -219,6 +265,7 @@ docker compose exec app chown -R www-data:www-data var public
 | `app` | Apache + PHP, serves `/admin`; optional key-only SSH on container port 22 |
 | `scheduler` | Supercronic: runs `messenger:consume` and `scheduled-task:run` on configurable schedules |
 | `db` | MySQL 8.4 with Shopware-compatible settings |
+| `timemachine` | Optional Samba Time Machine target, started via `docker-compose.timemachine.yml` |
 
 ### Scheduler
 
@@ -896,11 +943,13 @@ SYMFONY_TRUSTED_PROXIES=192.168.1.10,172.16.0.0/12
 ```
 docker-compose.yml      End-user compose file (app + scheduler + db, incl. host mounts)
 docker-compose.ssh.yml  Optional SSH host-port override
+docker-compose.timemachine.yml Optional Samba Time Machine target
 mucki-safe              One-command install/update: stack files, .env, stack + host agent
 .env.example            All configurable variables with explanations
 docker/Dockerfile       Image build: muckidrive platform + Muckiware plugins
 docker/entrypoint.sh    First-boot installation, image updates, plugins + Apache start
 docker/db-probe.php     Database inspection for the entrypoint (no kernel boot)
+docker/timemachine/     Samba image for the optional Time Machine target
 .dockerignore           Build context filter
 .github/workflows/      Image build & publish to GHCR
 docs/host-system-backup/ Host system backup (read-only /host, restore on the host)

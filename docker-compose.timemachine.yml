@@ -1,0 +1,33 @@
+# Optional Compose override: Samba target for macOS Time Machine.
+# Usage:
+#   docker compose -f docker-compose.yml -f docker-compose.timemachine.yml up -d --build timemachine
+#
+# Before the first start create the users file (default ./timemachine-users.txt,
+# mode 0600). It holds one "macuser=password" line per Mac. If it is missing,
+# Docker creates a directory in its place and the container exits.
+# After changing the users file or a variable, add --force-recreate.
+services:
+  timemachine:
+    build:
+      context: ./docker/timemachine
+    image: muckisafe-timemachine:${TIME_MACHINE_IMAGE_TAG:-local}
+    restart: unless-stopped
+    ports:
+      # 1445 instead of the SMB port 445, because 445 is taken on every host
+      # that runs its own Samba. Listens on all host addresses: restrict access
+      # with the firewall.
+      - "${TIME_MACHINE_PORT:-1445}:445"
+    environment:
+      TZ: ${SCHEDULER_TIMEZONE:-Europe/Berlin}
+      TIME_MACHINE_WORKGROUP: ${TIME_MACHINE_WORKGROUP:-MUCKISAFE}
+      TIME_MACHINE_NETBIOS: ${TIME_MACHINE_NETBIOS:-muckisafe-timemachine}
+      # Applies to each Mac: the disk must hold number of Macs x this size.
+      TIME_MACHINE_MAX_SIZE: ${TIME_MACHINE_MAX_SIZE:-200G}
+      TIME_MACHINE_LOG_LEVEL: ${TIME_MACHINE_LOG_LEVEL:-3}
+      TIME_MACHINE_UID_BASE: ${TIME_MACHINE_UID_BASE:-2000}
+    volumes:
+      - ${TIME_MACHINE_PATH:-./timemachine-data}:/shares/tm
+      - ${TIME_MACHINE_USERS_FILE:-./timemachine-users.txt}:/run/secrets/tm_users:ro
+    cap_drop: ["ALL"]
+    cap_add: ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "SETFCAP"]
+    security_opt: ["no-new-privileges:true"]

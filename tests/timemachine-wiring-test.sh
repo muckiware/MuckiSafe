@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Verifies the wiring of the optional Samba Time Machine service (static
-# checks, no container needed).
+# checks and rendered Compose files, no container needed).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -64,5 +64,62 @@ sh -n "$entrypoint" || fail "$entrypoint has a syntax error"
 # --- Git ignore --------------------------------------------------------------
 grep -Fxq 'timemachine-users.txt' .gitignore || fail ".gitignore lacks timemachine-users.txt"
 grep -Fxq 'timemachine-data/' .gitignore || fail ".gitignore lacks timemachine-data/"
+
+# --- Compose override --------------------------------------------------------
+override=docker-compose.timemachine.yml
+assert_contains "$override" '- "${TIME_MACHINE_PORT:-1445}:445"'
+assert_contains "$override" ':/shares/tm'
+assert_contains "$override" ':/run/secrets/tm_users:ro'
+assert_contains "$override" 'no-new-privileges:true'
+
+command -v jq >/dev/null || fail "jq is required"
+
+export APP_URL=http://localhost APP_SECRET=x INSTANCE_ID=test DB_PASSWORD=x \
+    DB_ROOT_PASSWORD=x MUWA_FACILITY_SECRET=x ADMIN_PASSWORD=x
+# Shell variables win over --env-file and would hide the defaults.
+unset "${!TIME_MACHINE_@}" SCHEDULER_TIMEZONE
+
+base="$(docker compose --env-file /dev/null -f docker-compose.yml config --format json)"
+config="$(docker compose --env-file /dev/null -f docker-compose.yml -f "$override" config --format json)"
+q() { jq -e "$1" <<<"$config" >/dev/null; }
+
+jq -e '.services | has("timemachine") | not' <<<"$base" >/dev/null \
+    || fail "base Compose file contains the timemachine service"
+q '.services | has("timemachine")' || fail "override lacks the timemachine service"
+q '.services.timemachine.build.context | endswith("/docker/timemachine")' \
+    || fail "timemachine: wrong build context"
+q '.services.timemachine.image == "muckisafe-timemachine:local"' || fail "timemachine: wrong image"
+q '.services.timemachine.ports | length == 1' || fail "timemachine: expected exactly one port"
+q '.services.timemachine.ports[0] | .target == 445 and (.published | tostring) == "1445"' \
+    || fail "timemachine: port is not 1445 -> 445"
+q '.services.timemachine.volumes[] | select(.target == "/shares/tm" and (.read_only // false) == false)
+    | .source | endswith("/timemachine-data")' || fail "timemachine: missing writable /shares/tm"
+q '.services.timemachine.volumes[] | select(.target == "/run/secrets/tm_users" and .read_only == true)
+    | .source | endswith("/timemachine-users.txt")' || fail "timemachine: missing read-only users file"
+q '[.services[].volumes[]? | (.source // "") | select(endswith("docker.sock"))] | length == 0' \
+    || fail "a service mounts the Docker socket"
+q '.services.timemachine.cap_drop | index("ALL") != null' || fail "timemachine: cap_drop lacks ALL"
+q '.services.timemachine.security_opt | index("no-new-privileges:true") != null' \
+    || fail "timemachine: security_opt lacks no-new-privileges"
+q '.services.timemachine.restart == "unless-stopped"' || fail "timemachine: wrong restart policy"
+q '.services.timemachine | has("container_name") | not' || fail "timemachine: container_name is fixed"
+q '.services.timemachine.environment == {
+    TZ: "Europe/Berlin",
+    TIME_MACHINE_WORKGROUP: "MUCKISAFE",
+    TIME_MACHINE_NETBIOS: "muckisafe-timemachine",
+    TIME_MACHINE_MAX_SIZE: "200G",
+    TIME_MACHINE_LOG_LEVEL: "3",
+    TIME_MACHINE_UID_BASE: "2000"
+}' || fail "timemachine: wrong environment keys or defaults"
+jq -e --argjson base "$base" '.services.app == $base.services.app
+    and .services.scheduler == $base.services.scheduler' <<<"$config" >/dev/null \
+    || fail "override changes app or scheduler"
+
+# --- Environment template ----------------------------------------------------
+for variable in PORT=1445 PATH=./timemachine-data USERS_FILE=./timemachine-users.txt \
+    MAX_SIZE=200G WORKGROUP=MUCKISAFE NETBIOS=muckisafe-timemachine LOG_LEVEL=3 \
+    UID_BASE=2000 IMAGE_TAG=local; do
+    assert_contains .env.example "TIME_MACHINE_$variable"
+done
 
 echo "Time Machine wiring tests passed"
