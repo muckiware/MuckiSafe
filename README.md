@@ -271,10 +271,14 @@ Macs can no longer reach their target.
 **Disk space:** the cap applies to each Mac, not to all of them together. With N
 Macs the disk must hold N x cap.
 
-**Protecting the backups with MuckiSafe:** add the host path of
+**Protecting the backups with MuckiSafe:** use the setup "Time Machine"
+(**Mucki Agent > Setups**, MuckiSafeAgentPlugin 0.11.0 or later, with an installed
+[host agent](#host-agent) 0.9.0 or later). It stops the Samba container during the
+backup and starts it again afterwards. Without the agent, add the host path of
 `TIME_MACHINE_PATH` as a further host path of the
-[host system backup](#host-system-backup). A dedicated backup set with its own
-repository is recommended, because the data is large and changes hourly.
+[host system backup](#host-system-backup); the container then keeps running. Use
+only one of the two ways, with a dedicated repository, because the data is large
+and changes hourly.
 
 Setting up the Mac, firewall, tests and caveats:
 [docs/time-machine/README.md](docs/time-machine/README.md).

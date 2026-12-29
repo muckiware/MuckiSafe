@@ -62,7 +62,7 @@ IPv6, add the same rule with `ip6tables`.
 |        | bind mount                                         |
 |   TIME_MACHINE_PATH/<user>/<Mac name>.sparsebundle          |
 |        | read-only through /host                            |
-| container scheduler (restic, host system backup)            |
+| container scheduler (restic)                                |
 |   -> restic repository -> mirrors                           |
 +-------------------------------------------------------------+
 ```
@@ -248,18 +248,54 @@ tmutil latestbackup     # after it has finished
 
 ## Wiring into MuckiSafe
 
-The folder is backed up by the existing
-[host system backup](../../README.md#host-system-backup). It needs no additional
-mount: restic reads the host through `/host`, regardless of who owns the files.
+restic reads the folder through `/host`, regardless of who owns the files; no
+additional mount is needed. There are two ways to set up the backup. **Use only
+one of them**, otherwise the folder is backed up twice.
 
-1. In the administration open **Mucki Agent > Systemsicherung** and add a further
-   host path ("Weiteren Host-Pfad hinzufügen"): the value of `TIME_MACHINE_PATH`,
-   for example `/mnt/backup/timemachine`, without `/host`.
-2. Use a **dedicated backup set with its own repository**. The data is large and
-   changes hourly; it should not share retention and runtime with `/etc`.
-3. Put the repository on **another disk**, or mirror it. A repository next to the
-   original does not survive the loss of that disk.
-4. Schedule it nightly, when the Macs are idle. Schedules are in UTC.
+For both ways:
+
+- Use a **dedicated backup repository**. The data is large and changes hourly; it
+  should not share retention and runtime with `/etc`.
+- Put the repository on **another disk**, or mirror it. A repository next to the
+  original does not survive the loss of that disk.
+- Schedule it nightly, when the Macs are idle. Schedules are in UTC.
+
+### Recommended: setup "Time Machine" (stops the container)
+
+The [host agent](../host-agent/README.md) stops the Samba container before the
+backup and starts it again afterwards, so no Mac writes while restic reads.
+Requirements: MuckiSafeAgentPlugin 0.11.0 or later and an installed host agent
+0.9.0 or later, on the same host as MuckiSafe.
+
+1. Create a Facility repository for the Time Machine backups.
+2. In the administration open **Mucki Agent > Setups**, create a setup and choose
+   the template **Time Machine**.
+3. Enter the container name, usually `muckisafe-timemachine-1`
+   (`docker compose ps timemachine` shows it), and as folder the value of
+   `TIME_MACHINE_PATH`, for example `/mnt/backup/timemachine`, without `/host`.
+   Never enter `app`, `scheduler` or `db`: stopping one of them aborts the backup.
+4. Confirm that the agent and MuckiSafe run on the same host. The setup must show
+   the read mode `capability`. With `acl` the backup stays incomplete, because
+   Samba resets the user folders to `0700` on every start.
+5. Install the generated policy on the host with the commands the wizard shows.
+6. Assign the hooks to the repository and leave "Fail backup on error" switched
+   on. If the container cannot be stopped, the backup then does not start.
+
+If you rename the Compose project, the container name changes. Update it in the
+setup and install the policy again.
+
+### Alternative without the agent: host system backup (no stop)
+
+The [host system backup](../../README.md#host-system-backup) works without the
+host agent, but the container keeps running. If a Mac writes during the backup,
+the snapshot is in the state of a power loss, see
+[Behavior and caveats](#behavior-and-caveats).
+
+Open **Mucki Agent > Systemsicherung** and add a further host path ("Weiteren
+Host-Pfad hinzufügen"): the value of `TIME_MACHINE_PATH`, for example
+`/mnt/backup/timemachine`, without `/host`.
+
+### Check
 
 If you mounted the disk after `app` and `scheduler` were started, recreate both,
 otherwise they may see an empty folder:
@@ -274,11 +310,13 @@ log must not contain `permission denied`, and restic must finish with exit code 
 
 ## Behavior and caveats
 
-- **A snapshot during a Mac backup equals a power loss.** Stage 1 does not stop
-  the container while restic runs. If a Mac writes at that moment, the image in
-  the snapshot is in the state a power loss would have left. Schedule the backup
-  for idle hours and keep several snapshots, so that you can go back to an older
-  one. Stage 2 will stop the container during the run.
+- **With the setup "Time Machine"** the Macs cannot back up while the container is
+  stopped, and a Mac backup that is running at that moment is aborted. The image
+  in the snapshot is consistent in time, but in the state of an interrupted
+  connection. Schedule the backup for idle hours.
+- **With the host system backup**, a snapshot during a Mac backup equals a power
+  loss: the container keeps running while restic reads. Schedule the backup for
+  idle hours and keep several snapshots, so that you can go back to an older one.
 - **Disk space.** Nothing reserves or checks the N x cap. If the disk is smaller,
   the backups of all Macs fail once it is full.
 - **File owner.** A new Mac gets the first free uid from `TIME_MACHINE_UID_BASE`

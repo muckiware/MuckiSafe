@@ -134,6 +134,13 @@ assert_contains "$readme" 'power loss'
 assert_contains "$readme" 'host system backup'
 assert_contains "$readme" 'git checkout'
 assert_contains "$readme" 'ss -ltnp'
+# Recommended way: the setup template of the agent plugin stops the container.
+assert_contains "$readme" 'Mucki Agent > Setups'
+assert_contains "$readme" 'muckisafe-timemachine-1'
+assert_contains "$readme" '0.11.0'
+if grep -Fq 'Stage 2 will stop' "$readme"; then
+    fail "$readme still announces the container stop for stage 2"
+fi
 
 # "mucki-safe update" removes services that are not in COMPOSE_FILE.
 for file in README.md "$readme"; do
