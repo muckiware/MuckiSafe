@@ -219,11 +219,22 @@ The optional service `timemachine` is a small Samba server in its own image,
 built locally from `docker/timemachine/`. Every Mac gets its own account and a
 private folder; connections are always encrypted.
 
-The `mucki-safe` installer does not deliver this feature yet: you need a git
-checkout of this repository.
+**With the script** — for a new or an existing installation:
 
-Create the users file with one `macuser=password` line per Mac (lower-case user
-names), then start the service:
+```bash
+./mucki-safe update --with-time-machine    # or: install --with-time-machine
+```
+
+It downloads the files, creates the users file and adds the service to
+`COMPOSE_FILE` in `.env`. Then set `TIME_MACHINE_PATH`, add one
+`macuser=password` line per Mac to `timemachine-users.txt` and start the service:
+
+```bash
+docker compose up -d --build --force-recreate timemachine
+```
+
+**By hand**, in a git checkout of this repository: create the users file with one
+`macuser=password` line per Mac (lower-case user names), then start the service:
 
 ```bash
 install -m 600 /dev/null timemachine-users.txt
@@ -234,7 +245,7 @@ docker compose -f docker-compose.yml -f docker-compose.timemachine.yml up -d --b
 After changing the users file or a variable, run the last command again with
 `--force-recreate`.
 
-**Make the service permanent:** add the override to `COMPOSE_FILE` in `.env` and
+**Make the service permanent** (the script has done this): add the override to `COMPOSE_FILE` in `.env` and
 keep the files you already use there, for example the SSH override:
 
 ```bash
@@ -628,6 +639,7 @@ again at any time — nothing that exists is overwritten:
 | `… --force` | Reinstall the agent even if that version is already installed |
 | `./mucki-safe install --url https://muckisafe.example.com` | `APP_URL` for the new `.env` without asking |
 | `… --yes` | Never ask, use the defaults (unattended) |
+| `… --with-time-machine` | Also set up the optional [Time Machine target](#time-machine-targets-optional) and refresh its files; the service starts once the users file has an account |
 | `… --wsl-agent` | Install the host agent even inside WSL (skipped there by default) |
 | `./mucki-safe help` | Show the usage |
 
