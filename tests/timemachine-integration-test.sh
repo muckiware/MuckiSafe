@@ -201,9 +201,30 @@ compose restart -t 5 timemachine >/dev/null 2>&1
 wait_ready
 assert_share_works 'tmtest%S3cret=with=equals'
 
+# --- Changed users file keeps access to existing backups ---------------------
+output="$(smb 'tmuser2%second pass' 'mkdir image; put /etc/hostname image/band')"
+if grep -q 'NT_STATUS' <<<"$output"; then
+    fail "prepare existing backup: $output"
+fi
+# The first Mac is removed, a new one is inserted in the middle.
+printf 'tmuser2=second pass\nnewmac=x\ntmuser3=c2VjcmV0=\n' > "$USERS_FILE"
+compose up -d --force-recreate timemachine >/dev/null 2>&1 || fail "service does not start again"
+wait_ready
+output="$(smb 'tmuser2%second pass' 'put /etc/hostname image/band')"
+if grep -q 'NT_STATUS' <<<"$output"; then
+    fail "tmuser2 lost access to the existing backup: $output"
+fi
+# 2000 still owns the folder of the removed Mac.
+assert_output "id newmac" "$(inside id newmac)" 'uid=2003(newmac)'
+assert_share_works 'newmac%x'
+
 # --- Error exits -------------------------------------------------------------
 assert_start_fails $'Bad-User=x\n' 'invalid line 1'
 assert_start_fails '' 'users file missing or empty'
 assert_start_fails $'root=x\n' 'system account'
+# Samba ignores a size it cannot parse and then reports the whole disk.
+for TIME_MACHINE_MAX_SIZE in 200GB 1.5T 0G; do
+    assert_start_fails $'tmtest=x\n' "invalid TIME_MACHINE_MAX_SIZE '$TIME_MACHINE_MAX_SIZE'"
+done
 
 echo "Time Machine integration test passed"

@@ -43,7 +43,10 @@ Once the service runs, the same command shows Docker listening on that port.
 **3. Firewall.** Allow TCP from the Mac's network to the host port (`1445`), and
 only from there. The service listens on all addresses of the host. Note that
 Docker publishes ports past `ufw`: a `ufw` rule does not restrict this port. Use
-the firewall between the networks, or the `DOCKER-USER` chain on the host.
+the firewall between the networks, or the `DOCKER-USER` chain on the host. In
+that chain the port is already translated to 445, so `--dport 1445` never matches;
+match the original port with `-m conntrack --ctorigdstport 1445`. If the host has
+IPv6, add the same rule with `ip6tables`.
 
 ## Flow
 
@@ -108,8 +111,7 @@ macbook-office=another-long-random-password
   at most 32 characters. Names of system accounts such as `root` or `backup` are
   rejected.
 - Everything after the first `=` is the password, further `=` included.
-- **Add new Macs at the end and do not reorder or delete lines.** The position
-  decides which uid owns the files, see [Behavior and caveats](#behavior-and-caveats).
+- To remove a Mac, delete its line. Its folder stays until you delete it.
 
 **2. Set the variables** in `.env`:
 
@@ -120,7 +122,9 @@ TIME_MACHINE_MAX_SIZE=200G
 
 All variables are listed in the
 [main README](../../README.md#time-machine-targets-optional). `TIME_MACHINE_MAX_SIZE`
-applies to **every** Mac: with N Macs the disk must hold N x cap.
+applies to **every** Mac: with N Macs the disk must hold N x cap. Use a whole
+number and `K`, `M`, `G` or `T`; the container rejects anything else, such as
+`200GB`.
 
 **3. Start the service:**
 
@@ -128,10 +132,17 @@ applies to **every** Mac: with N Macs the disk must hold N x cap.
 docker compose -f docker-compose.yml -f docker-compose.timemachine.yml up -d --build timemachine
 ```
 
-To keep the service part of every later `docker compose` call, add the override
-to `COMPOSE_FILE` in `.env`, together with the files you already use, for example
-`COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.timemachine.yml`.
-The commands below assume that. Without it, repeat the two `-f` options.
+**4. Make the service permanent.** Add the override to `COMPOSE_FILE` in `.env`
+and keep the files you already use there, for example the SSH override:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.timemachine.yml
+```
+
+Do not skip this step: `mucki-safe update` runs
+`docker compose up -d --remove-orphans` and removes every service that is not in
+`COMPOSE_FILE`. The backups stay on the disk, but the Macs can no longer reach
+their target. The commands below also rely on this entry.
 
 **After every change to the users file or a variable**, recreate the container.
 A restart is not enough:
@@ -249,13 +260,11 @@ log must not contain `permission denied`, and restic must finish with exit code 
   one. Stage 2 will stop the container during the run.
 - **Disk space.** Nothing reserves or checks the N x cap. If the disk is smaller,
   the backups of all Macs fail once it is full.
-- **The line position decides the uid.** The first account in the users file gets
-  `TIME_MACHINE_UID_BASE` (2000), the next one 2001, and so on; comments and
-  blank lines do not count. If you delete or move a line, the accounts after it
-  get another uid and can no longer write to their existing backups. The write
-  test above does not show this, because it creates a new file. To retire a Mac,
-  keep its line, change the password and delete its folder. If it did happen,
-  restore the old order and recreate the container.
+- **File owner.** A new Mac gets the first free uid from `TIME_MACHINE_UID_BASE`
+  (2000). After that the owner of its folder decides, so lines may be moved or
+  deleted. Do not change the owner of the folders on the host, and do not raise
+  `TIME_MACHINE_UID_BASE` later: the Macs could no longer write to their existing
+  backups.
 - **Passwords are plain text** in the users file. Keep mode `0600` and do not
   commit the file; `.gitignore` covers the default name only.
 - **Failed logins** appear in `docker compose logs timemachine` at the default log
@@ -286,5 +295,5 @@ sudo mv /mnt/backup/restore/host/mnt/backup/timemachine/anna /mnt/backup/timemac
 docker compose up -d --force-recreate timemachine
 ```
 
-The users file must have the same order as at the time of the backup. Then connect
+restic restores the owner of the files, which the service then keeps using. Connect
 the Mac as described above. If macOS rejects the image, restore an older snapshot.

@@ -4,8 +4,35 @@
 set -eu
 
 users_file="${TM_USERS_FILE:-/run/secrets/tm_users}"
-uid="${TIME_MACHINE_UID_BASE:-2000}"
+uid_base="${TIME_MACHINE_UID_BASE:-2000}"
+max_size="${TIME_MACHINE_MAX_SIZE:-200G}"
 cr="$(printf '\r')"
+
+# Samba ignores a size it cannot parse (200GB, 1.5T) and then reports the whole
+# disk to the Mac, without any warning.
+if ! printf '%s\n' "$max_size" | grep -Eq '^[1-9][0-9]*[KMGT]$'; then
+    echo "timemachine: invalid TIME_MACHINE_MAX_SIZE '$max_size', use a whole number and K, M, G or T, e.g. 200G" >&2
+    exit 1
+fi
+
+# Prints the uid for a new account. An existing folder keeps its owner, so that
+# a Mac can still write to its backups after lines were removed or reordered.
+# Otherwise the first uid from the base that no account and no folder uses.
+pick_uid() {
+    owners="$(stat -c %u /shares/tm/*/ 2>/dev/null || true)"
+    if [ -d "/shares/tm/$1" ]; then
+        owner="$(stat -c %u "/shares/tm/$1")"
+        if [ "$owner" -ge "$uid_base" ] && ! getent passwd "$owner" >/dev/null; then
+            echo "$owner"
+            return
+        fi
+    fi
+    free="$uid_base"
+    while getent passwd "$free" >/dev/null || printf '%s\n' "$owners" | grep -qx "$free"; do
+        free=$((free + 1))
+    done
+    echo "$free"
+}
 
 groupadd -f tmusers
 # The mount root must be traversable, otherwise every file operation fails with
@@ -42,13 +69,11 @@ while IFS= read -r line || [ -n "$line" ]; do
     # Users already exist when the container is restarted, not recreated. Any
     # other existing account (root, backup, ...) belongs to the image.
     if ! id "$user" >/dev/null 2>&1; then
-        useradd --no-create-home --shell /usr/sbin/nologin -u "$uid" "$user"
+        useradd --no-create-home --shell /usr/sbin/nologin -u "$(pick_uid "$user")" "$user"
     elif ! id -nG "$user" | grep -qw tmusers; then
         echo "timemachine: line $line_no in users file: '$user' is a system account, use another name" >&2
         exit 1
     fi
-    # Counts every line, so the uid follows from the position in the file.
-    uid=$((uid + 1))
     usermod -aG tmusers "$user"
     mkdir -p "/shares/tm/$user"
     chown "$user:tmusers" "/shares/tm/$user"
@@ -67,7 +92,7 @@ fi
 
 sed -e "s|@@WORKGROUP@@|${TIME_MACHINE_WORKGROUP:-MUCKISAFE}|" \
     -e "s|@@NETBIOS@@|${TIME_MACHINE_NETBIOS:-muckisafe-timemachine}|" \
-    -e "s|@@MAX_SIZE@@|${TIME_MACHINE_MAX_SIZE:-200G}|" \
+    -e "s|@@MAX_SIZE@@|$max_size|" \
     -e "s|@@LOG_LEVEL@@|${TIME_MACHINE_LOG_LEVEL:-3}|" \
     /etc/samba/smb.conf.tmpl > /etc/samba/smb.conf
 

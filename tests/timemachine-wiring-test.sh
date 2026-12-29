@@ -135,6 +135,14 @@ assert_contains "$readme" 'host system backup'
 assert_contains "$readme" 'git checkout'
 assert_contains "$readme" 'ss -ltnp'
 
+# "mucki-safe update" removes services that are not in COMPOSE_FILE.
+for file in README.md "$readme"; do
+    assert_contains "$file" '--remove-orphans'
+    assert_contains "$file" 'COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.timemachine.yml'
+done
+# DOCKER-USER sees the container port 445, "--dport 1445" would never match.
+assert_contains "$readme" '--ctorigdstport 1445'
+
 keychain_script=docs/time-machine/mac-fix-tm-keychain.sh
 [ -f "$keychain_script" ] || fail "$keychain_script is missing"
 # backupd reads the password without a user session: System keychain plus an

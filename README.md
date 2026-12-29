@@ -232,15 +232,25 @@ docker compose -f docker-compose.yml -f docker-compose.timemachine.yml up -d --b
 ```
 
 After changing the users file or a variable, run the last command again with
-`--force-recreate`. To include the service in every `docker compose` call, add
-`docker-compose.timemachine.yml` to `COMPOSE_FILE` in `.env`.
+`--force-recreate`.
+
+**Make the service permanent:** add the override to `COMPOSE_FILE` in `.env` and
+keep the files you already use there, for example the SSH override:
+
+```bash
+COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.timemachine.yml
+```
+
+Without this entry `mucki-safe update` removes the service, because it runs
+`docker compose up -d --remove-orphans`. The backups stay on the disk, but the
+Macs can no longer reach their target.
 
 | Variable | Default | Description |
 |---|---|---|
 | `TIME_MACHINE_PORT` | `1445` | Host port; not `445`, which is taken on hosts that run their own Samba |
 | `TIME_MACHINE_PATH` | `./timemachine-data` | Host directory for the backups |
 | `TIME_MACHINE_USERS_FILE` | `./timemachine-users.txt` | Host file with the accounts, mode `0600` |
-| `TIME_MACHINE_MAX_SIZE` | `200G` | Size cap **per Mac** |
+| `TIME_MACHINE_MAX_SIZE` | `200G` | Size cap **per Mac**: a whole number and `K`, `M`, `G` or `T` |
 | `TIME_MACHINE_WORKGROUP` | `MUCKISAFE` | SMB workgroup |
 | `TIME_MACHINE_NETBIOS` | `muckisafe-timemachine` | NetBIOS name of the server |
 | `TIME_MACHINE_LOG_LEVEL` | `3` | Samba log level; `3` also logs failed logins |
