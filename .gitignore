@@ -8,3 +8,6 @@
 /backup-repos/
 /restore-repos/
 /muckidrive/
+# Optional Time Machine service: Samba accounts and the default data folder
+timemachine-users.txt
+timemachine-data/
