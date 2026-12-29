@@ -78,16 +78,37 @@ IPv6, add the same rule with `ip6tables`.
 
 ## Installation (on the Docker host)
 
-You need a git checkout of this repository, because the image is built on the
-host. **Installed with `mucki-safe`?** The installer does not deliver these files
-yet. Get them once and copy them next to your `docker-compose.yml`:
+**Installed with `mucki-safe`?** Run this in the stack directory; for a new
+installation use `install` instead of `update`:
 
 ```bash
-git clone --depth 1 https://github.com/muckiware/MuckiSafe.git /tmp/muckisafe-src
-mkdir -p docker
-cp /tmp/muckisafe-src/docker-compose.timemachine.yml .
-cp -R /tmp/muckisafe-src/docker/timemachine docker/
+./mucki-safe update --with-time-machine
 ```
+
+If the script answers `Unknown argument`, it is older than this option: download
+it again as shown in the [Quick start](../../README.md#quick-start).
+
+The option
+
+- downloads `docker-compose.timemachine.yml` (an existing one is kept) and
+  `docker/timemachine/`,
+- creates an empty users file with mode `0600`, if there is none,
+- adds the override to `COMPOSE_FILE` in `.env` and keeps your other entries.
+
+`update` also updates the host agent and the stack as usual. The Time Machine
+service itself is not started as long as the users file has no account. Continue
+with the accounts in step 1 and the variables in step 2, then start the service:
+
+```bash
+docker compose up -d --build --force-recreate timemachine
+```
+
+**Later updates:** `mucki-safe update` keeps the service running. Use
+`--with-time-machine` again to refresh `docker/timemachine/` as well. Your own
+changes in that folder are overwritten, except in a git checkout.
+
+**Without the script** you need a git checkout of this repository, because the
+image is built on the host. Follow all steps:
 
 **1. Create the users file before the first start**, in the folder of
 `docker-compose.yml`. If it is missing, Docker creates a *directory* with that
@@ -132,7 +153,7 @@ number and `K`, `M`, `G` or `T`; the container rejects anything else, such as
 docker compose -f docker-compose.yml -f docker-compose.timemachine.yml up -d --build timemachine
 ```
 
-**4. Make the service permanent.** Add the override to `COMPOSE_FILE` in `.env`
+**4. Make the service permanent** (`--with-time-machine` has done this). Add the override to `COMPOSE_FILE` in `.env`
 and keep the files you already use there, for example the SSH override:
 
 ```bash
