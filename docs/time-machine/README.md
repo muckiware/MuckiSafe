@@ -1,0 +1,290 @@
+# Time Machine targets - back up Macs to the MuckiSafe host
+
+The optional service `timemachine` turns the MuckiSafe host into a network
+target for the Time Machine built into macOS. Mac owners use the normal Time
+Machine interface, including restoring single files or a whole Mac. MuckiSafe
+then protects the target folder like any other host folder: with a restic
+repository, retention and mirrors.
+
+- **One account and one private folder per Mac.** No guest access.
+- **Always encrypted.** The share refuses unencrypted connections; there is no
+  AFP and no SMB1.
+- **A size cap per Mac**, so that Time Machine does not fill the disk.
+- **Its own container.** `app` and `scheduler` stay unchanged, and no container
+  gets the Docker socket.
+
+## What has to happen on the host
+
+The container cannot prepare its own surroundings. Three things are up to you:
+
+**1. Disk.** Mount the disk for the backups permanently (`/etc/fstab`) and create
+a folder on it. This folder becomes `TIME_MACHINE_PATH`:
+
+```bash
+findmnt -T /mnt/backup          # must show the backup disk, not the system disk
+sudo mkdir -p /mnt/backup/timemachine
+df -h /mnt/backup
+```
+
+The file system must support extended attributes (ext4, XFS and Btrfs do). If the
+disk is not mounted when the container starts, the backups land on the system
+disk.
+
+**2. Port.** The default is `1445` and not the SMB port 445, because 445 is
+already taken on every host that runs its own Samba. Check that the port is free
+(replace `1445` if you use another one):
+
+```bash
+sudo ss -ltnp | grep -E ':1445\s'     # no output = free
+```
+
+Once the service runs, the same command shows Docker listening on that port.
+
+**3. Firewall.** Allow TCP from the Mac's network to the host port (`1445`), and
+only from there. The service listens on all addresses of the host. Note that
+Docker publishes ports past `ufw`: a `ufw` rule does not restrict this port. Use
+the firewall between the networks, or the `DOCKER-USER` chain on the host.
+
+## Flow
+
+```
++------------ Mac -------------+
+| Time Machine (backupd)       |
+|   password: System keychain  |
++--------------+---------------+
+               | SMB 3, encrypted, host port 1445
++--------------v--------------- Docker host ------------------+
+| container timemachine (Samba, port 445 inside)              |
+|   /shares/tm/<user>                                         |
+|        | bind mount                                         |
+|   TIME_MACHINE_PATH/<user>/<Mac name>.sparsebundle          |
+|        | read-only through /host                            |
+| container scheduler (restic, host system backup)            |
+|   -> restic repository -> mirrors                           |
++-------------------------------------------------------------+
+```
+
+## Files
+
+| File | Purpose |
+|---|---|
+| `docker-compose.timemachine.yml` | Compose override with the service |
+| `docker/timemachine/` | Image: `Dockerfile`, `smb.conf`, `entrypoint.sh` |
+| `timemachine-users.txt` | Accounts; you create it on the host, never commit it |
+| `docs/time-machine/mac-fix-tm-keychain.sh` | Runs **on the Mac**: stores the password where Time Machine finds it |
+
+## Installation (on the Docker host)
+
+You need a git checkout of this repository, because the image is built on the
+host. **Installed with `mucki-safe`?** The installer does not deliver these files
+yet. Get them once and copy them next to your `docker-compose.yml`:
+
+```bash
+git clone --depth 1 https://github.com/muckiware/MuckiSafe.git /tmp/muckisafe-src
+mkdir -p docker
+cp /tmp/muckisafe-src/docker-compose.timemachine.yml .
+cp -R /tmp/muckisafe-src/docker/timemachine docker/
+```
+
+**1. Create the users file before the first start**, in the folder of
+`docker-compose.yml`. If it is missing, Docker creates a *directory* with that
+name and the container keeps restarting; then delete the directory, create the
+file and recreate the container.
+
+```bash
+install -m 600 /dev/null timemachine-users.txt
+nano timemachine-users.txt
+```
+
+One line per Mac:
+
+```
+# macuser=password
+anna=a-long-random-password
+macbook-office=another-long-random-password
+```
+
+- User names: lower-case letters, digits, `_` and `-`, starting with a letter,
+  at most 32 characters. Names of system accounts such as `root` or `backup` are
+  rejected.
+- Everything after the first `=` is the password, further `=` included.
+- **Add new Macs at the end and do not reorder or delete lines.** The position
+  decides which uid owns the files, see [Behavior and caveats](#behavior-and-caveats).
+
+**2. Set the variables** in `.env`:
+
+```bash
+TIME_MACHINE_PATH=/mnt/backup/timemachine
+TIME_MACHINE_MAX_SIZE=200G
+```
+
+All variables are listed in the
+[main README](../../README.md#time-machine-targets-optional). `TIME_MACHINE_MAX_SIZE`
+applies to **every** Mac: with N Macs the disk must hold N x cap.
+
+**3. Start the service:**
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.timemachine.yml up -d --build timemachine
+```
+
+To keep the service part of every later `docker compose` call, add the override
+to `COMPOSE_FILE` in `.env`, together with the files you already use, for example
+`COMPOSE_FILE=docker-compose.yml:docker-compose.override.yml:docker-compose.timemachine.yml`.
+The commands below assume that. Without it, repeat the two `-f` options.
+
+**After every change to the users file or a variable**, recreate the container.
+A restart is not enough:
+
+```bash
+docker compose up -d --force-recreate timemachine
+```
+
+## Test (before you touch the Mac)
+
+Replace `anna` with one of your users; the command asks for the password:
+
+```bash
+docker compose exec timemachine smbclient //127.0.0.1/timemachine -U anna \
+  -c 'put /etc/hostname .write-test; ls; del .write-test'
+```
+
+Expected: `putting file ...`, a listing, and a last line such as
+`209715200 blocks of size 1024. 209715200 blocks available`. That number is the
+cap in KiB (here 200G). No line may contain `NT_STATUS`.
+
+| Output | Meaning |
+|---|---|
+| `NT_STATUS_LOGON_FAILURE` | Wrong user or password, or the container was not recreated after a change |
+| `NT_STATUS_ACCESS_DENIED` | The user cannot write to the folder. Recreate the container; it resets owner and mode of the user folders |
+
+If the container does not stay up, the log names the cause, for example
+`invalid line 2 in users file`:
+
+```bash
+docker compose ps timemachine
+docker compose logs --tail 20 timemachine
+```
+
+## Setting up the Mac
+
+You need an administrator account on the Mac.
+
+**1. Check the size.** The Mac sees the full cap as the size of the volume. What
+Time Machine backs up must fit into it, otherwise the first backup never
+completes. Exclude large folders (virtual machines, caches, Docker images) in
+System Settings > General > Time Machine > Options.
+
+**2. Connect in the Finder.** Press Cmd+K and enter the address **with the port**:
+
+```
+smb://<user>@<host>:<port>/timemachine
+```
+
+For example `smb://anna@192.168.1.10:1445/timemachine`. Enter the password from
+the users file.
+
+**3. Add the target.** Open System Settings > General > Time Machine, choose
+**Add Volume**, select `timemachine` and enter the same user and password.
+
+Do not use `tmutil setdestination` with an `smb://` URL. It drops the port, talks
+to whatever listens on 445 and fails with error 80.
+
+**4. Store the password for Time Machine.** The backup process runs without your
+login and reads the password from the **System** keychain. Without this entry the
+backup does not find the password. Copy
+[`mac-fix-tm-keychain.sh`](mac-fix-tm-keychain.sh) to the Mac, set `TM_HOST`,
+`TM_USER` and `TM_PORT` at the top to your values, and run it in the Terminal:
+
+```bash
+sudo sh mac-fix-tm-keychain.sh
+```
+
+It first asks for the Mac's administrator password (`sudo`), then for the SMB
+password. It replaces earlier entries for the same host and user. Run it again
+whenever the password in the users file changes. `TM_HOST` must be written
+exactly as in step 2 (IP address or name). The messages of the script are in
+German.
+
+**5. Start the first backup** and watch it:
+
+```bash
+tmutil startbackup
+tmutil status           # while it runs
+tmutil latestbackup     # after it has finished
+```
+
+## Wiring into MuckiSafe
+
+The folder is backed up by the existing
+[host system backup](../../README.md#host-system-backup). It needs no additional
+mount: restic reads the host through `/host`, regardless of who owns the files.
+
+1. In the administration open **Mucki Agent > Systemsicherung** and add a further
+   host path ("Weiteren Host-Pfad hinzufügen"): the value of `TIME_MACHINE_PATH`,
+   for example `/mnt/backup/timemachine`, without `/host`.
+2. Use a **dedicated backup set with its own repository**. The data is large and
+   changes hourly; it should not share retention and runtime with `/etc`.
+3. Put the repository on **another disk**, or mirror it. A repository next to the
+   original does not survive the loss of that disk.
+4. Schedule it nightly, when the Macs are idle. Schedules are in UTC.
+
+If you mounted the disk after `app` and `scheduler` were started, recreate both,
+otherwise they may see an empty folder:
+
+```bash
+docker compose up -d --force-recreate app scheduler
+docker compose exec -u www-data scheduler ls /host/mnt/backup/timemachine
+```
+
+The second command must list one folder per Mac. After the first run, the backup
+log must not contain `permission denied`, and restic must finish with exit code 0.
+
+## Behavior and caveats
+
+- **A snapshot during a Mac backup equals a power loss.** Stage 1 does not stop
+  the container while restic runs. If a Mac writes at that moment, the image in
+  the snapshot is in the state a power loss would have left. Schedule the backup
+  for idle hours and keep several snapshots, so that you can go back to an older
+  one. Stage 2 will stop the container during the run.
+- **Disk space.** Nothing reserves or checks the N x cap. If the disk is smaller,
+  the backups of all Macs fail once it is full.
+- **The line position decides the uid.** The first account in the users file gets
+  `TIME_MACHINE_UID_BASE` (2000), the next one 2001, and so on; comments and
+  blank lines do not count. If you delete or move a line, the accounts after it
+  get another uid and can no longer write to their existing backups. The write
+  test above does not show this, because it creates a new file. To retire a Mac,
+  keep its line, change the password and delete its folder. If it did happen,
+  restore the old order and recreate the container.
+- **Passwords are plain text** in the users file. Keep mode `0600` and do not
+  commit the file; `.gitignore` covers the default name only.
+- **Failed logins** appear in `docker compose logs timemachine` at the default log
+  level 3.
+- **Docker Desktop on macOS** is not a suitable host: its bind mounts lack the
+  extended attributes Samba needs. Use a Linux host.
+
+## Restore
+
+**The target still exists** (normal case): use the Mac. Enter Time Machine for
+single files, or use Migration Assistant for a whole Mac. MuckiSafe is not
+involved.
+
+**The target is lost or damaged:** bring the folder back from the restic
+repository first. Do this **on the host as root**, because a restore from the
+administration changes the owner of all files. The example uses the repository
+`host-timemachine` and the user `anna`:
+
+```bash
+docker compose stop timemachine
+sudo restic -r ./backup-repos/host-timemachine snapshots
+sudo restic -r ./backup-repos/host-timemachine restore latest \
+  --target /mnt/backup/restore --include /host/mnt/backup/timemachine/anna
+
+# Keep the damaged folder until the restored one works.
+sudo mv /mnt/backup/timemachine/anna /mnt/backup/anna.damaged
+sudo mv /mnt/backup/restore/host/mnt/backup/timemachine/anna /mnt/backup/timemachine/
+docker compose up -d --force-recreate timemachine
+```
+
+The users file must have the same order as at the time of the backup. Then connect
+the Mac as described above. If macOS rejects the image, restore an older snapshot.

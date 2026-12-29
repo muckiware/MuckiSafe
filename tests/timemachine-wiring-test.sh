@@ -122,4 +122,29 @@ for variable in PORT=1445 PATH=./timemachine-data USERS_FILE=./timemachine-users
     assert_contains .env.example "TIME_MACHINE_$variable"
 done
 
+# --- Documentation -----------------------------------------------------------
+readme=docs/time-machine/README.md
+[ -f "$readme" ] || fail "$readme is missing"
+assert_contains "$readme" 'smb://<user>@<host>:<port>/timemachine'
+assert_contains "$readme" 'Add Volume'
+assert_contains "$readme" 'mac-fix-tm-keychain.sh'
+assert_contains "$readme" 'tmutil startbackup'
+assert_contains "$readme" 'N x'
+assert_contains "$readme" 'power loss'
+assert_contains "$readme" 'host system backup'
+assert_contains "$readme" 'git checkout'
+assert_contains "$readme" 'ss -ltnp'
+
+keychain_script=docs/time-machine/mac-fix-tm-keychain.sh
+[ -f "$keychain_script" ] || fail "$keychain_script is missing"
+# backupd reads the password without a user session: System keychain plus an
+# explicit grant for every program involved.
+assert_contains "$keychain_script" '/Library/Keychains/System.keychain'
+assert_contains "$keychain_script" '-T /System/Library/CoreServices/NetAuthAgent.app'
+grep -Eq -- '-T /System/Library/CoreServices/TimeMachine/backupd$' "$keychain_script" \
+    || fail "$keychain_script lacks the grant for backupd"
+assert_contains "$keychain_script" '-T /System/Library/CoreServices/TimeMachine/backupd-helper'
+assert_contains "$keychain_script" '-P "$TM_PORT"'
+sh -n "$keychain_script" || fail "$keychain_script has a syntax error"
+
 echo "Time Machine wiring tests passed"
